@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手荷物カート爆走コンビ 3Dモデル確認</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd3f5; font-family: "Yu Gothic UI", "Meiryo", sans-serif; }
+  canvas { display: block; touch-action: none; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; padding: 0 12px; }
+  #ui button, #ui label { font: 700 14px/1 inherit; font-family: inherit; color: #33202a; background: #fff; border: 2px solid #33202a; border-radius: 8px; padding: 10px 14px; }
+  #ui button { cursor: pointer; }
+  #ui button:hover { background: #fff0b8; }
+  #ui button.on { background: #ffc928; }
+  #ui label { display: flex; align-items: center; gap: 8px; }
+  #ui i { width: 10px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+<script src="kago-model.js"></script>
+<script src="kago-stage.js"></script>
+</head>
+<body>
+<div id="ui">
+  <label>速さ <input id="speed" type="range" min="0" max="1.5" step="0.05" value="1"></label>
+  <button id="brick" class="on">アーチの柱</button>
+  <i></i>
+  <button data-cam="front">ななめ前</button>
+  <button data-cam="side">よこ</button>
+  <button data-cam="back">うしろ</button>
+  <button data-cam="pusher">押す子</button>
+  <button data-cam="rider">座る子</button><button data-cam="owl">フクロウ</button><button data-cam="rat">ネズミ</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(ren.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8fd3f5); scene.fog = new THREE.Fog(0xb9e2f5, 26, 72);
+const cam = new THREE.PerspectiveCamera(38, 1, 0.05, 120), ctl = new OrbitControls(cam, ren.domElement);
+ctl.enableDamping = true; ctl.maxPolarAngle = 1.56; ctl.minDistance = 0.8; ctl.maxDistance = 9;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9c7b0, 1.5));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.4); sun.position.set(4, 7, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 24 }); sun.shadow.normalBias = 0.03; scene.add(sun);
+
+// 舞台：レンガの駅のホーム
+const stage = window.KagoStage.create(THREE); scene.add(stage.root);
+
+const duo = window.KagoModel.create(THREE); scene.add(duo.root); duo.speed = 1;
+
+const RUN = 11, rnd = (a, b) => a + Math.random() * (b - a);
+let pillars = [], bricksOn = true;
+const setBricks = on => { bricksOn = on; pillars.forEach(p => p.remove()); pillars = []; if (on) for (let i = 0, p = stage.travel + 2; i < 8; i++) { p = stage.nextPillar(p); pillars.push(stage.makePillar(p)); } };
+setBricks(true);
+
+// 足もとの土ぼこり
+const puffs = Array.from({ length: 36 }, () => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xfff6e2, transparent: true, depthWrite: false })); m.visible = false; m.userData.t = 9; scene.add(m); return m; });
+let puffI = 0, puffT = 0;
+const puff = (x, y, z, s) => { const m = puffs[puffI++ % puffs.length]; m.userData = { t: 0, s, vx: rnd(-0.5, 0.5), vy: rnd(0.3, 0.9) }; m.position.set(x, y, z); m.visible = true; };
+
+let shake = 0, stop = 0;
+function tick(dt) {
+  if (stop > 0) { stop -= dt; dt *= 0.12; } // ぶつかった瞬間だけ、ぐっと止まる
+  const v = RUN * duo.speed; stage.update(dt, v);
+  duo.update(dt);
+  for (const p of pillars) {
+    if (!p.broken && p.front < duo.frontZ) { p.smash(Math.max(v, 4)); duo.smash(); shake = 1; stop = 0.07; for (let i = 0; i < 10; i++) puff(rnd(-0.7, 0.7), rnd(0.2, 1.6), 1.1, rnd(0.18, 0.38)); }
+    p.step(dt); if (p.z - stage.travel < -14) p.reset(stage.nextPillar(Math.max(...pillars.map(q => q.z))));
+  }
+  puffT -= dt; if (duo.speed > 0.4 && puffT < 0) { puffT = 0.05; puff(rnd(-0.15, 0.15), 0.06, -1.55, rnd(0.08, 0.16)); }
+  const rp = duo.rat.group.position; if (duo.speed > 0.4 && rp.y < 0.235 && Math.random() < dt * 25) puff(rp.x + rnd(-0.1, 0.1), 0.05, rp.z - 0.12, rnd(0.05, 0.1)); // ネズミの足が地面をかく
+  for (const m of puffs) { if (!m.visible) continue; const u = m.userData; u.t += dt; const k = u.t / 0.6; if (k > 1) { m.visible = false; continue; } m.position.x += u.vx * dt; m.position.y += u.vy * dt; m.position.z -= v * 0.55 * dt; m.scale.setScalar(u.s * (0.5 + k)); m.material.opacity = 0.85 * (1 - k); }
+  shake *= Math.exp(-dt * 9);
+}
+
+const VIEWS = { front: [[3, 2, 3.9], [0, 0.85, -0.2]], side: [[3.7, 1.25, -0.45], [0, 0.85, -0.45]], back: [[1.1, 2.3, -5], [0, 0.8, 0.3]], pusher: [[1.5, 1.45, 0.75], [0, 1.05, -0.95]], rider: [[0.55, 1.5, 1.9], [0, 1.15, -0.05]], owl: [[2.1, 0.8, 2.1], [1, 0.45, 0.2]], rat: [[-1.75, 0.75, -2.7], [-0.65, 0.4, -0.8]] };
+const setCam = k => { cam.position.set(...VIEWS[k][0]); ctl.target.set(...VIEWS[k][1]); ctl.update(); };
+setCam('front');
+document.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => setCam(b.dataset.cam));
+document.getElementById('speed').oninput = e => { duo.speed = +e.target.value; };
+document.getElementById('brick').onclick = e => { setBricks(!bricksOn); e.target.classList.toggle('on', bricksOn); };
+const fit = () => { ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 55 : 38; cam.updateProjectionMatrix(); }; addEventListener('resize', fit); fit();
+
+const draw = () => { ctl.update(); cam.position.x = Math.max(-6.5, Math.min(6.5, cam.position.x)); cam.position.y = Math.min(6, cam.position.y); // カメラは駅の中だけ
+  const k = shake * 0.05, x = rnd(-1, 1) * k, y = rnd(-1, 1) * k; cam.position.x += x; cam.position.y += y; ren.render(scene, cam); cam.position.x -= x; cam.position.y -= y; };
+let last = performance.now(), auto = true;
+ren.setAnimationLoop(t => { const dt = Math.min(0.05, Math.max(0, (t - last) / 1000)); last = t; if (auto) { tick(dt); draw(); } });
+// 確認用：時間を止めて、好きな分だけ進める
+window.mihon = { duo, stage, setCam, freeze(on = true) { auto = !on; }, advance(sec) { for (let i = 0; i < Math.round(sec * 60); i++) tick(1 / 60); draw(); }, get pillars() { return pillars; }, get travel() { return stage.travel; } };
+</script>
+</body>
+</html>
