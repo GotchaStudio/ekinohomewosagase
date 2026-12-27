@@ -51,10 +51,10 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
 </script>
-<script src="kago-model.js"></script>
-<script src="kago-stage.js"></script>
-<script src="kago-boss.js"></script>
-<script src="kago-sound.js"></script>
+<script src="kago-model.js?v=1228b"></script>
+<script src="kago-stage.js?v=1228b"></script>
+<script src="kago-boss.js?v=1228b"></script>
+<script src="kago-sound.js?v=1228b"></script>
 </head>
 <body>
 <div id="evil"></div><div id="lines"></div><div id="flash"></div><div id="combo"></div><div id="hint"><span></span></div><div id="meter"><svg viewBox="0 0 240 236"></svg><b></b></div><div id="tap"><svg viewBox="0 0 80 112" stroke="#33202a" stroke-width="6" stroke-linejoin="round"><rect x="6" y="6" width="68" height="100" rx="34" fill="#fff"/><path id="tapL" d="M40 6A34 34 0 0 0 6 40V46H40Z" fill="#fff"/><path d="M40 6V46M6 46H74" fill="none"/></svg></div><div id="here"><i></i><b></b><span>ここをクリック</span></div>
@@ -68,8 +68,8 @@ import * as THREE from 'three';
 const TUNE = {
   run: 11,                 // speed=1 のときの走る速さ（m/秒）
   start: 0.9, gain: 0.02, top: 1.3, // はじめの速さ、連続成功1回ごとの加速、上限
-  just: 0.13,              // ジャストの幅（前後それぞれ、秒）
-  graze: 0.32,             // ジャストより早くても、この秒数までなら、かすり（なんとか受け流す）
+  just: 0.22,              // ジャストの幅（前後それぞれ、秒）
+  graze: 0.42,             // ジャストより早くても、この秒数までなら、かすり（なんとか受け流す）
   lock: 0.2,               // 空振りしたあと、次に押せるまで（秒）
   gaps: [24, 24, 36],      // 次に横から来るまでの間隔（m、12の倍数）
   cut: { raise: 0.5, hit: 0.62, end: 1.35 }, // ジャストのカットは交互に出る。木刀：構えのアップが終わる、振り下ろす、走りに戻る（秒）
@@ -78,6 +78,8 @@ const TUNE = {
   rat: { raise: 0.36, hit: 0.36, end: 1.6 }, // ネズミ：みんなで普通に避け終わる＝顔のアップに切り替わる、走りに戻る（秒）
   man: { raise: 0.52, hit: 0.66, blows: [0.98, 1.06, 1.14], fall: 1.36, end: 2.5 }, // 大男：背を向けて着地、コンと一度ノック、遅れて入る3発、崩れ落ちる、走りに戻る（秒）
   gun: { snap: 0.24, raise: 0.5, hit: 0.56, rate: 0.085, over: 1.2, face: 1.62, smile: 2.04, wink: [2.42, 2.88], end: 3.3 }, // スケボーの男：真顔になる、構える、撃ち始める、連射の間隔、見上げから肩ごしへ、ドアップ、ニヤッ、ウィンク（閉じる、開く）、走りに戻る（秒）
+  fade: 10,                // そのあと、輪が何回の受け流しで消えるか（1回ごとに薄くなる。リトライでは、薄くなりはじめるところから）
+  gaze: 1,                 // 横から来る新幹線の側へ、カメラを向ける強さ（0＝向けない、大きいほど大きく振る）
   teach: 5,                // はじめの何回か、ジャストの瞬間に時間が止まって、クリックを待つ（リトライでは、一度終えていれば出ない）
   every: 3,                // カットインが入る間隔（コンボ数）。間のジャストは、止まらずに頭上へ弾き飛ばす
   join: 5,                // この連続成功数で、モジャモジャの大男が合流する（一度来たら、連続が切れても残る）
@@ -213,7 +215,7 @@ function resolve(j, how) { // how: 'just' | 'graze' | 'miss'
 // ───────── タイトル、はじめる、一時停止 ─────────
 const $ = id => document.getElementById(id), beep = (name, g = 0.8, r = 1) => S.play(name, { g, r, menu: true }), look = document.body.classList, tapEl = $('tap');
 let title = from === null && !query.has('play'), started = false, paused = false, warm = false;
-const begin = () => { if (started) return; started = true; S.start(); beep('punch', 0.9); if (title) { title = false; look.remove('title'); stage.travel = 0; stage.back(false); S.play('horn', { g: 0.8, wet: 0.7 }); flash = 0.7; } hint.style.opacity = 0; };
+const begin = () => { if (started) return; started = true; S.start(); beep('punch', 0.9); if (title) { title = false; look.remove('title'); stage.travel = 0; stage.back(false); S.play('horn', { g: 0.25, wet: 0.7 }); flash = 0.7; } hint.style.opacity = 0; };
 const pause = on => { if (!started || on === paused) return; paused = on; look.toggle('paused', on); S.hush(on); if (on) { $('pause').querySelector('.home').append($('sound')); beep('knock', 0.6, 1.3); $('resume').focus({ preventScroll: true }); } else { beep('punch', 0.7); document.activeElement.blur(); } };
 look.toggle('title', title); hint.firstChild.textContent = 'じゅんび中…';
 S.ready.then(() => { warm = true; if (title) { $('go').disabled = false; $('go').textContent = 'はじめる'; } else if ((query.has('play') || from) && S.ctx.state === 'running') begin(); else if (!started) hint.firstChild.textContent = 'クリックでスタート'; }); // リトライのときは、そのまま始まる
@@ -224,6 +226,8 @@ const lobby = dt => { // タイトルの裏で、走りつづける主人公た�
   time += dt; v = TUNE.run * duo.speed; stage.update(dt, v); stage.back(true); duo.update(dt); const tall = cam.aspect < 1, q = Math.sin(time * 0.22); S.loop('station', 0.16); S.loop('cart', 0.2, 0.95); S.loop('breath', 0.05, 1.3); S.loop('water', 0.08);
   cam.fov = tall ? 62 : 46; cam.updateProjectionMatrix(); cam.position.set(1.5 + q * 0.9, 0.95, tall ? 6.4 : 5.6); cam.lookAt(tall ? 0.15 : 1.35, tall ? 1.25 : 1.5, 0); ren.render(scene, cam);
 };
+let gaze = 0, gazeTo = 0, gazeT = 0; // カメラの向き：-1〜1＝来る側、gazeT＝受けたあとも見送る残り時間
+let faded = 0; // チュートリアルのあと、ジャストを決めた回数
 let taught = 0, wait = null; { let was = false; try { was = query.has('play') && sessionStorage.getItem('kago-taught'); } catch (e) {} if (from !== null || was) taught = TUNE.teach; } // taught＝教えた回数、wait＝いま教えている最中の、時間の進み（0〜1）
 function press(px = 0, py = 0) {
   if (title || paused) return; if (!started) { if (warm) begin(); return; }
@@ -232,14 +236,15 @@ function press(px = 0, py = 0) {
   if (boss.on) { if (boss.press(px, py) === 'empty') { sfx('whoosh', 0.5, 1.2); sfx('cloth', 0.4); lock = TUNE.lock; sway = 0; } return; }
   const j = jobs.find(q => q.state === 'wait'), l = j ? left(j) : 9;
   if (wait !== null && l > TUNE.just) { sfx('whoosh', 0.4, 1.3); return; } // 教えている間は、早く押しても失敗にならない
-  if (Math.abs(l) <= TUNE.just) { if (taught < TUNE.teach && ++taught === TUNE.teach) try { sessionStorage.setItem('kago-taught', 1); } catch (e) {} resolve(j, 'just'); } else if (l > 0 && l <= TUNE.graze) resolve(j, 'graze'); else { sfx('whoosh', 0.5, 1.2); sfx('cloth', 0.4); lock = TUNE.lock; sway = 0; }
+  if (Math.abs(l) <= TUNE.just) { if (taught >= TUNE.teach) faded++; else if (++taught === TUNE.teach) try { sessionStorage.setItem('kago-taught', 1); } catch (e) {} resolve(j, 'just'); } else if (l > 0 && l <= TUNE.graze) resolve(j, 'graze'); else { sfx('whoosh', 0.5, 1.2); sfx('cloth', 0.4); lock = TUNE.lock; sway = 0; }
 }
 const aimAt = e => boss.aim(e.clientX / innerWidth * 2 - 1); addEventListener('pointermove', aimAt);
 addEventListener('pointerdown', e => { aimAt(e); if (e.button === 0) press(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2); }); addEventListener('keydown', e => { if (e.target.closest && e.target.closest('button, input')) return; if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); press(); } });
 
 function tick(real) {
   if (slowT > 0) { slowT -= real; if (slowT <= 0 && slow < 0.07) { slow = 0.35; slowT = 0.22; } } else slow = 1; // ジャストは、止まる→ゆっくり→元の速さ
-  { const j = taught < TUNE.teach && !cut && !boss.on ? jobs.find(q => q.state === 'wait') : null, l = j ? left(j) : 9, was = wait; wait = l < 0.6 ? (l < 0.02 ? 0 : clamp(l / 0.5, 0.07, 1)) : null; if (!boss.on) boss.cue(l, 0); tapEl.classList.toggle('on', l <= TUNE.just); if (wait === 0 && was) sfx('heart', 1); } // はじめの数回：ジャストの瞬間へ向けてゆっくりになり、止まって待つ
+  { const j = taught < TUNE.teach && !cut && !boss.on ? jobs.find(q => q.state === 'wait') : null, l = j ? left(j) : 9, was = wait; wait = l < 0.6 ? (l < 0.02 ? 0 : clamp(l / 0.5, 0.07, 1)) : null; if (!boss.on) { const n = cut ? null : jobs.find(q => q.state === 'wait'); boss.cue(n ? left(n) : 9, 0, taught < TUNE.teach ? 1 : clamp(1 - (faded + 1) / (TUNE.fade + 1), 0, 1)); } tapEl.classList.toggle('on', l <= TUNE.just); if (wait === 0 && was) sfx('heart', 1); } // はじめの数回：ジャストの瞬間へ向けてゆっくりになり、止まって待つ
+  { const j = boss.on || cut ? null : jobs.find(q => q.state === 'wait'); if (j && left(j) < 1.7) { gazeTo = j.side; gazeT = 0.3; } else if ((gazeT -= real) <= 0 || cut) gazeTo = 0; gaze += (gazeTo - gaze) * (1 - Math.exp(-real * (gazeTo ? 5.5 : 3.5))); }
   const dt = real * Math.min(wait === null ? 1 : wait, cut ? 0.04 : slowT > 0 ? slow : 1), fx = cut ? real * 0.75 : dt; time += dt; /* fx：火花や煙の進み。両断カットの間、駅はほぼ止まる */ lock -= dt; sway += dt; comboT += real;
   if (!boss.on && combo >= TUNE.boss && !cut && !turn && !fall && !jobs.some(j => j.state === 'just' && j.train && j.nose > -60)) startBoss();
   duo.speed += ((boss.on ? (boss.beaten ? 0 : TUNE.top) : fall ? TUNE.start * 0.8 : Math.min(TUNE.top, TUNE.start + combo * TUNE.gain)) - duo.speed) * (1 - Math.exp(-dt * 2)); v = TUNE.run * duo.speed * boss.flow;
@@ -385,7 +390,7 @@ function hear(real) {
   const near = passes.filter(q => q.t).map(q => { const m = -q.dir * TUNE.pass * (q.mid - stage.travel) / Math.max(v, 1), d = Math.max(0, Math.abs(m) - 28), k = Math.hypot(d, Math.abs(q.x) * 0.8); return { q, g: 1 / (1 + (k / 13) ** 2), r: 1 - 0.2 * Math.tanh(m * q.dir / 26), pan: -Math.sign(q.x) * 0.75 }; }).sort((a, b) => b.g - a.g);
   for (let i = 0; i < 3; i++) { const o = near.find(n => n.q.voice === i) || near.find(n => n.q.voice === undefined); if (o) o.q.voice = i; S.loop('pass' + i, o ? 0.85 * o.g * busy : 0, (o ? o.r : 1) * slowed, o ? o.pan : 0, 'train'); }
   // 横から来る新幹線：踏切、警笛、うなり
-  let warn = null, side = null; for (const j of jobs) { if (j.warn && j.state === 'wait') warn = j; if (j.train && (j.state === 'wait' || j.nose > -60)) side = j; if (j.train && !j.horn && j.state === 'wait') { j.horn = true; sfx('horn', 0.75, 1.08, -j.side * 0.6, 0.55); } }
+  let warn = null, side = null; for (const j of jobs) { if (j.warn && j.state === 'wait') warn = j; if (j.train && (j.state === 'wait' || j.nose > -60)) side = j; if (j.train && !j.horn && j.state === 'wait') { j.horn = true; sfx('horn', 0.18, 1.08, -j.side * 0.6, 0.55); } }
   if (warn && !c) { old.bell -= real * slowed; if (old.bell <= 0) { old.bell = 0.23; sfx('bell', 0.4, 1, -warn.side * 0.3, 0.4); } } else old.bell = 0;
   S.loop('side', side && !c ? side.state === 'wait' ? 0.95 / (1 + (Math.max(0, side.nose) / 16) ** 1.7) : 1 : 0, (side && side.state !== 'wait' ? 0.95 : 1.2) * slowed, side ? -side.side * (side.state === 'wait' ? 0.6 : 0.1) : 0, 'train'); S.loop('scrape', side && !c && side.state !== 'wait' ? 0.24 : 0, 1.1, 0, 'screech');
 
@@ -393,7 +398,7 @@ function hear(real) {
   if (c) {
     const s = c.s, T = c.T; if (old.cut !== c) { sfx('gust', 0.7, 0.55, 0, 0.6); if (c.kind !== 'rat') sfx('heart', 1.1); }
     if (c.kind === 'rat') { if (past(T.raise)) { sfx('rat', 1, 0.85, 0, 0.5); sfx('gust', 1, 1.2); } S.loop('close', c.t >= T.raise ? 0.55 : 0.2, 1.1, 0.3, 'train'); S.loop('hurt', c.t >= T.raise ? 0.16 : 0, 0.9, 0.3, 'screech'); if (past(T.raise + 0.55)) sfx('rat', 0.8, 1.1, 0, 0.5); }
-    if (c.kind === 'aiki') { if (past(0.12)) sfx('cloth', 0.8, 0.8); if (past(0.34)) sfx('heart', 0.9); if (past(T.hit)) { sfx('thud', 0.8, 1.2); sfx('cloth', 0.9); sfx('gust', 1.1, 0.7, 0, 0.6); } if (past(T.hit + 0.2)) { sfx('gust', 1, 1.1, s * 0.5); sfx('horn', 0.4, 0.8, s * 0.6, 0.7); } S.loop('close', c.t >= T.hit ? 0.75 : 0.12, 1 + 0.2 * clamp(c.t - T.hit, 0, 1), 0, 'train'); S.loop('hurt', c.t >= T.hit ? 0.3 : 0, 0.75, 0, 'screech'); }
+    if (c.kind === 'aiki') { if (past(0.12)) sfx('cloth', 0.8, 0.8); if (past(0.34)) sfx('heart', 0.9); if (past(T.hit)) { sfx('thud', 0.8, 1.2); sfx('cloth', 0.9); sfx('gust', 1.1, 0.7, 0, 0.6); } if (past(T.hit + 0.2)) { sfx('gust', 1, 1.1, s * 0.5); sfx('horn', 0.14, 0.8, s * 0.6, 0.7); } S.loop('close', c.t >= T.hit ? 0.75 : 0.12, 1 + 0.2 * clamp(c.t - T.hit, 0, 1), 0, 'train'); S.loop('hurt', c.t >= T.hit ? 0.3 : 0, 0.75, 0, 'screech'); }
     if (c.kind === 'owl') { if (past(0.05)) sfx('hoot', 0.9); if (past(T.swell - 0.12)) sfx('stretch', 1.3, 0.9); if (past(T.swell + 0.1)) sfx('heart', 1); if (past(T.hit)) { sfx('blast', 0.9, 1.2); sfx('clang', 1.2, 0.7, 0, 0.5); sfx('crumple', 1.1, 0.9); } if (past(T.hit + 0.22)) sfx('crumple', 1, 0.75, s * 0.3); if (past(T.hit + 0.35)) sfx('glass', 0.7, 0.9, s * 0.4); if (past(T.hit + 0.7)) { sfx('thud', 1.1, 0.8); sfx('clang', 1, 0.8, s * 0.3, 0.6); } S.loop('hurt', c.t >= T.hit && c.t < T.hit + 0.62 ? 0.55 : 0, 1.05 - 0.4 * clamp(c.t - T.hit, 0, 1), 0, 'screech'); S.loop('close', c.t >= T.raise - 0.2 && c.t < T.hit + 0.5 ? 0.7 : 0, 1, 0, 'train'); }
     if (c.kind === 'cut') { if (past(0.04)) sfx('drone', 1.1, 1.6); if (past(T.hit - 0.17)) sfx('slash', 1.3, 1, 0, 0.5); if (past(T.hit + 0.02)) { sfx('clang', 0.9, 0.8, 0, 0.5); sfx('crumple', 0.8, 1.2); } if (past(T.hit + 0.25)) sfx('glass', 0.6, 1); S.loop('hurt', c.t > T.hit ? 0.5 : 0, 1.3, 0, 'screech'); S.loop('close', c.t > T.hit ? 0.8 : 0.15, 1.1, 0, 'train'); }
     if (c.kind === 'man') { if (past(0.02)) sfx('gust', 0.8, 1); if (past(0.16)) { sfx('thud', 1.3, 0.7); sfx('stab', 0.7, 0.9); } if (past(0.3)) sfx('cloth', 0.6, 0.7); if (past(T.hit)) sfx('knock', 0.75, 1, s * 0.2, 0.7); T.blows.forEach((t, i) => { if (past(t)) { sfx('clang', 1.1 + i * 0.1, 0.85 - i * 0.12, s * 0.2, 0.5); sfx('blast', 0.6 + i * 0.2, 1.3 - i * 0.15); } }); if (past(T.fall)) { sfx('crumple', 1.2, 0.65, s * 0.2, 0.5); sfx('brick', 0.9, 0.7, s * 0.2); sfx('glass', 0.8, 0.85, s * 0.3); } if (past(T.fall + 0.28)) { sfx('clang', 0.9, 0.6, s * 0.4, 0.6); sfx('crumple', 0.9, 0.8, s * 0.4); } S.loop('close', c.t < T.hit ? 0.1 + 0.8 * (c.t / T.hit) ** 2 : 0, 1.1, 0, 'train'); }
@@ -405,18 +410,19 @@ function hear(real) {
   if (boss.on) {
     const b = boss, ph = b.phase, at = t => ph === 'intro' && b.t >= t && old.bt < t, m = b.rig.children[1].position, e = ear(m.x, m.y, m.z, 22), into = ph !== old.phase;
     if (ph === 'intro') {
-      if (into) sfx('horn', 1, 0.95, 0, 0.7); if (at(1.62)) { sfx('gust', 1.2, 0.8); sfx('horn', 1.1, 1.1, -0.4, 0.7); }
+      if (into) sfx('horn', 0.32, 0.95, 0, 0.7); if (at(1.62)) { sfx('gust', 1.2, 0.8); sfx('horn', 0.35, 1.1, -0.4, 0.7); }
       if (b.t > 1.95 && b.t < 2.85) { old.roof -= real; if (old.roof <= 0) { old.roof = 0.12; const n = old.count++ % 3; sfx('glass', 1, rnd(0.75, 1.1), rnd(-0.7, 0.7), 0.5); if (n === 0) sfx('clang', 0.9, rnd(0.6, 0.9), rnd(-0.6, 0.6), 0.5); if (n === 1) sfx('brick', 1, rnd(0.7, 0.9), rnd(-0.6, 0.6), 0.5); if (n === 2) sfx('crumple', 0.8, 0.8, rnd(-0.5, 0.5), 0.5); } }
       if (at(3)) { sfx('blast', 1.3, 0.7, 0, 0.5); sfx('clang', 1.2, 0.55, 0, 0.6); sfx('stab', 1.2, 0.7); } if (at(4.15)) sfx('steam', 0.8, 0.7);
       if (at(5.9)) { sfx('roar', 0.36, 0.75, -0.3, 0.5); sfx('roar', 0.24, 1, 0.3, 0.5, 0.05); }
     }
     const slide = ph === 'intro' && b.t > 2.95 ? clamp((4.5 - b.t) / 1.1, 0, 1) : 0; S.loop('dragon', b.rig.visible && ph !== 'blow' ? (ph === 'intro' ? 1.2 * e.g : 0.13) : 0, ph === 'intro' && b.t < 1.8 ? 1.15 : 0.85, e.pan, 'train'); S.loop('drift', Math.max(slide * 0.85, b.rig.visible && (ph === 'fight' || ph === 'last') ? 0.035 : 0, ph === 'lose' && b.wall < b.clash ? 0.5 : 0), ph === 'lose' ? 0.7 : 0.85 + 0.1 * slide, e.pan * 0.5, 'screech');
-    S.loop('growl', b.rig.visible && ph !== 'blow' && b.t > (ph === 'intro' ? 5 : 0) ? (b.atk ? 0.42 : ph === 'intro' ? 0.1 : 0.2) + (ph === 'lose' ? 0.2 : 0) : 0, b.atk && b.atk.all ? 0.75 : 1);
+    S.loop('growl', b.rig.visible && ph !== 'blow' && b.t > (ph === 'intro' ? 5 : 0) ? (b.atk ? 0.42 : ph === 'intro' ? 0.1 : ph === 'fight' || ph === 'last' ? 0.08 + 0.24 * b.fang : 0.2) + (ph === 'lose' ? 0.2 : 0) : 0, b.atk && b.atk.all ? 0.75 : 1);
     b.heads.forEach((h, i) => { const was = old.modes[i], all = b.atk && b.atk.all, big = 0.62 + 0.05 * (i % 4), x = ear(h.pos.x, h.pos.y, h.pos.z, 24); if (h.mode !== was) { old.modes[i] = h.mode;
       if (h.mode === 'pop') { sfx('crumple', 0.8, rnd(0.9, 1.2), x.pan, 0.3); sfx('clang', 0.6, rnd(1, 1.4), x.pan, 0.3); sfx('bark', 0.26, big, x.pan, 0.4, 0.1); }
       if (h.mode === 'wind') { if (!all) { sfx('snarl', 1.1, big * 1.45, x.pan, 0.25); sfx('bark', 0.8, big, x.pan, 0.3); } else if (i < 4) sfx('snarl', 0.7, 0.8 + i * 0.12, x.pan, 0.3, i * 0.09); }
       if (h.mode === 'lunge') { if (!all) { sfx('roar', 1, big * 1.7, x.pan * 0.5, 0.3); sfx('gust', 0.9, 1.5); } else if (i < 4) { sfx('roar', 0.75, 0.7 + i * 0.2, x.pan, 0.4, i * 0.04); if (!i) sfx('gust', 1.2, 0.9); } }
       if (h.mode === 'ko') sfx('yelp', 0.3, 0.7, x.pan, 0.3); } });
+    if (b.turn !== old.turn) { if (b.turn === 'bite') { sfx('bark', 0.3, 0.6, -0.3, 0.4); sfx('bark', 0.24, 0.8, 0.35, 0.4, 0.16); } old.turn = b.turn; } // 攻撃に切り替わる合図
     b.stubs.forEach((q, i) => { const w = old.stubs[i] || (old.stubs[i] = {}); if (q.on && !w.on) sfx('whoosh', 0.35, 0.6, -q.x / 9, 0.2, 0.2); if (q.on && q.landed && !w.landed) sfxAt('stab', q.x, 0.5, q.z, 1.1, rnd(0.85, 1.1), 0, 20); w.on = q.on; w.landed = q.on && q.landed; });
     if (ph === 'ready' || ph === 'fight') { old.yap -= real; if (old.yap <= 0) { old.yap = rnd(0.35, 1.3); const h = b.heads[Math.floor(rnd(0, 8))]; if (!h.ko && h.mode === 'idle') { const x = ear(h.pos.x, h.pos.y, h.pos.z, 24); sfx('bark', rnd(0.18, 0.38), rnd(0.75, 1.2), x.pan, 0.3); } } }
     const w = b.wall || 0, hit = t => w >= t && old.wall < t; if (ph === 'blow') { if (into) { sfx('drone', 1.2, 2.4); sfx('heart', 1.3); } if (hit(0.2)) sfx('slash', 1.4, 0.85, 0, 0.5); const f = b.fly || 0; if (f > 2.35 && old.gt <= 2.35) { sfx('glass', 0.16, 1.7, -0.1, 0.9); sfx('blast', 0.14, 0.6, 0, 1, 0.2); } old.gt = f; }
@@ -457,7 +463,8 @@ function draw() {
     else { cam.position.set(-s * (tall ? 9.5 : 7.6) + rnd(-k, k), 5.7 + rnd(-k, k), z - s * 1.9 + rnd(-k, k)); cam.lookAt(s * 3.4, 1.1, z + s * 0.2); cam.rotateZ(-s * 0.07); } // 両断：背後の高い所から。割れた車体が左右へ開いて抜けていく
     ren.render(scene, cam); return;
   }
-  cam.position.set(1.1 + rnd(-k, k), 2.75 + rnd(-k, k), -7.4); cam.lookAt(0.1, 1.25, 1.5); ren.render(scene, cam);
+  const g = gaze * TUNE.gaze, a = Math.abs(g); cam.position.set(1.1 * (1 - Math.min(1, a)) - 1.5 * g + rnd(-k, k), 2.75 + 0.15 * a + rnd(-k, k), -7.4 - 0.5 * a); cam.lookAt(0.1 + 1.9 * g, 1.25, 1.5); ren.render(scene, cam); // 来る側と反対へ回りこみ、来る側をのぞく
+  if (wait !== null) tapEl.style.left = (50 + 50 * headAt.set(0, 1.25, 0.6).project(cam).x) + '%'; // マウスの絵は、主人公たちの横についていく
 }
 ren.compile(scene, cam); // はじめての両断で引っかからないよう、先に準備しておく
 meter(0); let last = performance.now(), auto = true;
@@ -465,7 +472,7 @@ ren.setAnimationLoop(t => { const dt = Math.min(0.05, Math.max(0, (t - last) / 1
 // 確認用
 // index.html?boss で開くと、全員そろった状態でボス戦から始まる
 if (from !== null) { pal.joined = sk8.joined = true; pal.in = sk8.in = 1; combo = TUNE.boss; duo.speed = TUNE.top; }
-window.game = { S, begin, pause, get state() { return { taught, wait, title, started, paused }; }, boss, startBoss, get look() { return { v, shake, slow, slowT, travel: stage.travel }; }, duo, stage, jobs, TUNE, press, left, freeze(on = true) { auto = !on; }, advance(sec) { for (let i = 0; i < Math.round(sec * 120); i++) tick(1 / 120); draw(); }, next: () => jobs.find(j => j.state === 'wait'), get combo() { return combo; }, get cut() { return cut; }, pal, sk8, set streak(n) { combo = n; } };
+window.game = { S, begin, pause, get state() { return { taught, faded, wait, title, started, paused }; }, boss, startBoss, get look() { return { v, shake, slow, slowT, travel: stage.travel }; }, duo, stage, jobs, TUNE, press, left, freeze(on = true) { auto = !on; }, advance(sec) { for (let i = 0; i < Math.round(sec * 120); i++) tick(1 / 120); draw(); }, next: () => jobs.find(j => j.state === 'wait'), get combo() { return combo; }, get cut() { return cut; }, pal, sk8, set streak(n) { combo = n; } };
 </script>
 </body>
 </html>

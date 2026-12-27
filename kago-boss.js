@@ -8,16 +8,17 @@
      boss.aim(nx)                    カーソルの横位置（-1〜1）
      boss.camera(cam, k, tall)       ボス戦の間のカメラ。k＝揺れの強さ
      boss.on / boss.x / boss.flow    戦闘中か、主人公たちの横位置、走る速さの倍率
-   流れ（phase）：intro 登場 → ready「ここをクリック」 → fight 頭突き8頭分 → last 一斉攻撃 → blow 吹き飛ばす → calm 余韻 → sign 看板 */
+   流れ（phase）：intro 登場 → ready「ここをクリック」 → fight（turn が brick レンガ壊し ⇄ bite 頭突き、の交互） → last（レンガ壊し → 一斉攻撃） → blow 吹き飛ばす → calm 余韻 → sign 看板 */
 (function () {
   'use strict';
 
   function create(THREE, { scene, stage, duo, fx, just: JUST, graze: GRAZE }) {
     // ───────── 手ざわりの調整はここ ─────────
     const T = {
-      first: 3.2, gap: [2.9, 2.2],     // 操作が始まってから最初の頭突きまで、頭突きの間隔（はじめ→最後、秒）
+      brick: 8, bites: 3,              // レンガ壊しの長さ（秒）、そのあとに続けて来る頭突きの数
+      ready: 0.9, gap: [1.3, 0.9],     // 攻撃に切り替わってから最初の頭突きまで、続けて来る頭突きの間隔（はじめ→最後、秒）
       wind: 1.3, lunge: 0.66,         // 頭突きの溜め、飛んでくる時間（秒）
-      lastWait: 2, lastWind: 2,    // 8頭倒してから一斉攻撃までの間、その溜め（秒）
+      lastWind: 2, more: 3, again: 4,  // 一斉攻撃の溜め、その前のレンガ壊しを速度不足のとき何秒のばすか、一斉攻撃を外したあとのレンガ壊し（秒）
       stub: [0.62, 0.42], reach: 5.4,  // 柱が降ってくる間隔（はじめ→最後、秒）、左右に動ける幅（m）
       start: 120, need: 3, up: 20, hurt: 40, scratch: 15, line: 200, fast: 300, max: 9999, boost: 1.5, bite: 0.2, // fast＝見た目の速さとメーターの針が振り切れる速度（これより上は数字だけ伸びる）、boost＝line から先は1回の加速で何倍になるか、bite＝速いときは頭突きで何割減るか
       // 速度（km/h）：はじめ、何本壊すごとに、いくつ上がるか、頭突きを食らうと、かすると、押し切れる線、上限。0になっても敗北
@@ -103,8 +104,8 @@
     const markM = paint(c => { c.lineJoin = 'round'; [['#33202a', 30], ['#ffffff', 0]].forEach(([k, w]) => { c.fillStyle = c.strokeStyle = k; c.lineWidth = w; c.beginPath(); c.moveTo(98, 34); c.lineTo(158, 34); c.lineTo(144, 158); c.lineTo(112, 158); c.closePath(); if (w) c.stroke(); c.fill(); c.beginPath(); c.arc(128, 204, 21, 0, 7); if (w) c.stroke(); c.fill(); }); }, { depthTest: false });
     const ringPaint = () => paint(c => { [['#33202a', 26], ['#ffffff', 14]].forEach(([k, w]) => { c.strokeStyle = k; c.lineWidth = w; c.beginPath(); c.arc(128, 128, 112, 0, 7); c.stroke(); }); }, { depthTest: false });
     const sprite = (m, o) => { const s = new THREE.Sprite(m); s.visible = false; s.renderOrder = o; scene.add(s); return s; }, closing = sprite(ringPaint(), 22), aimRing = sprite(ringPaint(), 21); heads.forEach(h => { h.glow = sprite(glowM, 0); h.mark = sprite(markM, 20); h.grow = 1; });
-    const cue = (l, x) => { // 縮む輪。l＝ジャストの中心まであと何秒
-      const on = l < 1.05 && l > -JUST, now = Math.abs(l) <= JUST; closing.visible = aimRing.visible = on; if (!on) return; const size = 3.7; [closing, aimRing].forEach(r => r.position.set(x, 1.25, 0.6)); aimRing.scale.setScalar(size); aimRing.material.opacity = 0.55; closing.scale.setScalar(size * (1 + 1.6 * Math.max(0, l) / 1.05) * (now ? 1.06 : 1)); closing.material.color.setHex(now ? 0xffd21e : 0xff5a3c); aimRing.material.color.setHex(now ? 0xffd21e : 0xffffff);
+    const cue = (l, x, ink = 1) => { // 縮む輪。l＝ジャストの中心まであと何秒、ink＝濃さ（0で出ない）
+      const on = ink > 0.01 && l < 1.05 && l > -JUST, now = Math.abs(l) <= JUST; closing.visible = aimRing.visible = on; if (!on) return; const size = 3.7; [closing, aimRing].forEach(r => r.position.set(x, 1.25, 0.6)); aimRing.scale.setScalar(size); aimRing.material.opacity = 0.55 * ink; closing.material.opacity = ink; closing.scale.setScalar(size * (1 + 1.6 * Math.max(0, l - JUST) / (1.05 - JUST)) * (now ? 1.06 : 1)); closing.material.color.setHex(now ? 0xffd21e : 0xff5a3c); aimRing.material.color.setHex(now ? 0xffd21e : 0xffffff);
     };
     const omen = () => {
       heads.forEach(h => { const w = h.mode === 'wind', on = w || h.mode === 'lunge', p = w ? Math.min(1, h.t / 0.16) : 1; h.glow.visible = on; h.mark.visible = w; if (!on) return; h.glow.position.copy(h.pos).addScaledVector(tmp.copy(h.pos).sub(cam0).normalize(), 1.6); h.glow.scale.setScalar(h.grow * p * (5.6 + 0.5 * Math.sin(clock * 26))); h.mark.position.set(h.pos.x, h.pos.y + 3.3 * h.grow, h.pos.z); h.mark.scale.setScalar((atk && atk.all ? 1.9 : 2.7) * (p < 1 ? p * 1.5 : 1 + 0.08 * Math.sin(clock * 20))); });
@@ -112,8 +113,8 @@
     };
 
     // ───────── 進行 ─────────
-    const cam0 = V(0, 3, -7.9), B = { kmh: T.start, pips: 0, back: 0, part: 0, on: false, phase: 'off', t: 0, x: 0, vx: 0, flow: 1, open: 80, tally: { just: 0, brick: 0, max: 0, top: 0 }, strike: null };
-    let atkS = 1, nx = 0, wide = 6.5, queue = [], atk = null, wait = 0, stubT = 0, stubX = 0, clock = 0, seq = 0, shown = -1, landed = false, blown = false;
+    const cam0 = V(0, 3, -7.9), B = { kmh: T.start, pips: 0, back: 0, part: 0, turn: 'brick', low: 0, fang: 0, on: false, phase: 'off', t: 0, x: 0, vx: 0, flow: 1, open: 80, tally: { just: 0, brick: 0, max: 0, top: 0 }, strike: null };
+    let atkS = 1, nx = 0, wide = 6.5, queue = [], atk = null, wait = 0, bites = 0, stubT = 0, stubX = 0, clock = 0, seq = 0, shown = -1, landed = false, blown = false;
     // なめらかな折れ線：[秒, x, y, z, 向き, 上下, かたむき]
     const KEYS = [[0, 10, 0.85, -96, 0, 0, 0], [1.6, 10, 0.85, 4, 0, 0, 0], [1.85, 9.4, 1.7, 17, -0.06, -0.14, 0.04], [2.3, 4.2, 9.6, 27, -0.7, -0.16, 0.36], [2.7, 0.8, 6.6, 28, -1.45, 0.05, 0.22], [3.0, 0, 0.85, 25, -1.9, 0, 0], [3.5, 0, 0.85, 19.4, -1.18, 0, 0], [4.1, 0, 0.85, 20, -1.42, 0, 0], [4.6, 0, 0.85, 20, -1.42, 0, 0]];
     const pose = (t, out) => { let i = 0; while (i < KEYS.length - 2 && t > KEYS[i + 1][0]) i++; const p = KEYS[i], q = KEYS[i + 1], h = q[0] - p[0], u = clamp((t - p[0]) / h, 0, 1), u2 = u * u, u3 = u2 * u, tan = (k, j) => { const a = KEYS[Math.max(0, k - 1)], b = KEYS[Math.min(KEYS.length - 1, k + 1)]; return (b[j] - a[j]) / (b[0] - a[0]); }; for (let j = 1; j < 7; j++) out[j] = p[j] * (2 * u3 - 3 * u2 + 1) + tan(i, j) * h * (u3 - 2 * u2 + u) + q[j] * (3 * u2 - 2 * u3) + tan(i + 1, j) * h * (u3 - u2); if (out[2] < 0.85) out[2] = 0.85; return out; };
@@ -125,7 +126,7 @@
     const hero = V(), hit = V();
     const updateHead = (h, dt) => {
       h.t += dt; h.base.copy(h.local).applyMatrix4(mid.matrix); h.out.set(-1, 0, 0).transformDirection(mid.matrix); const s = h.seed + clock, rage = h.mode === 'wind' || h.mode === 'lunge' || h.mode === 'hold'; h.grow += ((h.mode === 'wind' ? 1.4 : h.mode === 'lunge' || h.mode === 'hold' ? 1.2 : 1) - h.grow) * (1 - Math.exp(-dt * 7));
-      h.idle.copy(h.base).addScaledVector(h.out, 2.1 + 0.25 * Math.sin(s * 1.7)); h.idle.y += (h.i % 2 ? 1.25 : 0.15) + 0.22 * Math.sin(s * 2.3); h.idle.x += 0.2 * Math.sin(s * 1.3);
+      h.idle.copy(h.base).addScaledVector(h.out, 2.1 - 1.1 * B.low + 0.6 * B.fang + 0.25 * Math.sin(s * 1.7)); h.idle.y += -0.8 * B.low + 0.3 * B.fang + (h.i % 2 ? 1.25 : 0.15) + 0.22 * Math.sin(s * 2.3); h.idle.x += 0.2 * Math.sin(s * 1.3);
       let jaw = 0.2 + 0.1 * Math.sin(s * 9), shiver = 0.022; h.look.copy(hero); let roll = 0.08 * Math.sin(s * 1.9);
       if (h.mode === 'in') { h.pos.copy(h.base).addScaledVector(h.out, -0.8); h.pop = 0; }
       else if (h.mode === 'pop') { const u = h.t / 0.42; h.pop = Math.min(1, u * 3); const o = 1 + Math.sin(Math.min(1, u) * Math.PI) * 0.75; h.pos.lerpVectors(h.base, h.idle, ease(u * 1.6) * o); jaw = 0.75; if (u >= 1) { h.mode = 'idle'; h.t = 0; } }
@@ -150,15 +151,15 @@
 
     const pace = d => { const old = B.kmh; B.kmh = clamp(B.kmh + d, 0, T.max); if (B.kmh !== old) fx.pace(Math.round(B.kmh - old)); };
     const lose = clash => { B.phase = 'lose'; B.t = B.wall = 0; B.clash = clash ? 1.25 : 0; B.beaten = false; atk = null; stubs.forEach(q => { if (q.on && !q.hit) { q.hit = true; q.m.smash(6); } }); heads.forEach(h => go(h, clash ? 'hold' : h.mode)); };
+    const bricks = sec => { B.turn = 'brick'; wait = sec; stubT = 0.7; }; // レンガ壊しへ
     const settle = how => { // 頭突きの結果
-      const list = atk.list, all = atk.all, s = atkS = atk.s; hit.set(B.x + s * 0.3, 1.6, 1.8); atk = null;
+      const list = atk.list, all = atk.all, s = atkS = atk.s; if (how === 'just') { list.forEach(h => { if (h.mode !== 'lunge') go(h, 'lunge'); }); atk.left = 0; list.forEach(h => updateHead(h, 0)); } /* 早めに受けても、目の前で弾いたように見せる */ hit.set(B.x + s * 0.3, 1.6, 1.8); atk = null;
       if (how === 'just' && all && B.kmh < T.line) { fx.clash(hit, s); lose(true); return; } // 速度が足りないと、押し切れない
       if (how === 'just' && all) { B.phase = 'blow'; B.t = 0; blown = false; B.tally.just++; fx.just(hit, s, true); stubs.forEach(q => { if (q.on && !q.hit) { q.hit = true; q.m.smash(20); } }); list.forEach(h => { h.lumped = true; go(h, 'hold'); }); return; }
-      if (how === 'just') { B.tally.just++; fx.just(hit, s, false); list.forEach(h => { h.ko = true; h.spin = s; go(h, 'back'); }); if (!queue.length) { B.phase = 'last'; wait = T.lastWait; } }
+      if (how === 'just') { B.tally.just++; fx.just(hit, s, false); list.forEach(h => { h.ko = true; h.spin = s; go(h, 'back'); }); if (!queue.length) { B.phase = 'last'; bricks(T.brick + (B.kmh < T.line ? T.more : 0)); return; } }
       else { fx[how](hit, s); list.forEach(h => { h.spin = -s; go(h, 'back'); if (!all) queue.push(h.i); }); } // 受け流せなかった頭は、あとでもう一度来る
       if (how !== 'just') { pace(-Math.round(how === 'miss' ? Math.max(T.hurt, B.kmh * T.bite) : Math.max(T.scratch, B.kmh * T.bite * 0.4))); if (B.kmh <= 0) { lose(false); return; } }
-      if (B.phase === 'last' && how === 'just' && B.kmh < T.line) wait = 5; // 足りないときは、少しだけ稼ぐ時間がある
-      if (B.phase === 'fight') wait = lerp(T.gap[0], T.gap[1], (N - queue.length) / N) - T.wind * 0.4; else if (how !== 'just') wait = B.kmh < T.line ? 5 : 2.4;
+      if (B.phase === 'last') bricks(B.kmh < T.line ? T.brick : T.again); else if (--bites <= 0) bricks(T.brick); else wait = lerp(T.gap[0], T.gap[1], (N - queue.length) / N);
     };
 
     Object.assign(B, {
@@ -166,7 +167,7 @@
         rig.visible = true; rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); queue = [3, 6, 0, 5, 1, 7, 2, 4]; landed = false; if (duo.man) duo.man.sky = false; },
       aim(v) { nx = v; },
       press(px, py) {
-        if (B.phase === 'ready') { if (Math.hypot(px, py) < 95) { B.phase = 'fight'; B.t = 0; wait = T.first; stubT = 0.2; fx.here(false); fx.kick({ punch: 0.5 }); } return 'ok'; }
+        if (B.phase === 'ready') { if (Math.hypot(px, py) < 95) { B.phase = 'fight'; B.t = 0; bricks(T.brick); stubT = 0.2; fx.here(false); fx.kick({ punch: 0.5 }); } return 'ok'; }
         if (B.phase === 'sign' && B.t > 0 && shown >= 1 && B.done > 0.8) { fx.again(); return 'ok'; }
         if (B.phase === 'lose' && B.done > 0.4) { fx.retry(); return 'ok'; }
         if (B.phase !== 'fight' && B.phase !== 'last') return 'ok'; if (!atk) return 'empty';
@@ -174,6 +175,7 @@
       },
       update(dt, real, combo, v) {
         if (!B.on) return; B.t += dt; clock += dt; const t = B.t; B.tally.max = Math.max(B.tally.max, combo); if (B.phase !== 'lose') B.tally.top = Math.max(B.tally.top, B.kmh);
+        { const s = B.phase === 'fight' || B.phase === 'last', f = 1 - Math.exp(-dt * 4); B.low += ((s && B.turn === 'brick' ? 1 : 0) - B.low) * f; B.fang += ((s && B.turn === 'bite' ? 1 : 0) - B.fang) * f; }
         // 主人公たちの左右の動き
         const steer = B.phase === 'fight' || B.phase === 'last', want = steer ? clamp(B.camX - nx * wide, -T.reach, T.reach) : B.phase === 'blow' && t < 0.8 ? B.x : 0, old = B.x; B.x += (want - B.x) * (1 - Math.exp(-dt * (steer ? 9 : 2.2))); B.vx += ((dt > 1e-5 ? (B.x - old) / dt : 0) - B.vx) * (1 - Math.exp(-dt * 12)); hero.set(B.x, 1.2, B.back); B.part += ((steer || B.phase === 'ready' || B.phase === 'lose' ? 1 : 0) - B.part) * (1 - Math.exp(-dt * 3));
         const flow = B.phase === 'lose' ? (B.beaten ? 0 : 0.35) : B.kmh < T.start ? 0.6 + 0.4 * B.kmh / T.start : 1 + 0.4 * (Math.min(B.kmh, T.fast) - T.start) / (T.fast - T.start); B.flow += (flow - B.flow) * (1 - Math.exp(-real * 4));
@@ -193,8 +195,9 @@
 
         if (steer) {
           const done = (N - queue.length) / N;
-          if (B.phase === 'fight' || (!atk && wait > 0.6)) { stubT -= dt; if (stubT <= 0) { stubT = lerp(T.stub[0], T.stub[1], done) * rnd(0.85, 1.2); const q = stubs.find(s => !s.on); if (q) { let x; do x = rnd(-5.6, 5.6); while (Math.abs(x - stubX) < 1.8); stubX = x; q.on = true; q.landed = q.hit = false; q.t = 0; q.x = x; q.x0 = x * 0.5 + rnd(-3, 3); q.z = 15.2; q.m.reset(); } } }
-          if (!atk) { wait -= dt; if (wait <= 0) { if (B.phase === 'fight') attack([heads[queue.shift()]], false); else attack(heads, true); } }
+          if (B.turn === 'brick' && wait > 0) { stubT -= dt; if (stubT <= 0) { stubT = lerp(T.stub[0], T.stub[1], done) * rnd(0.85, 1.2); const q = stubs.find(s => !s.on); if (q) { let x; do x = rnd(-5.6, 5.6); while (Math.abs(x - stubX) < 1.8); stubX = x; q.on = true; q.landed = q.hit = false; q.t = 0; q.x = x; q.x0 = x * 0.5 + rnd(-3, 3); q.z = 15.2; q.m.reset(); } } }
+          if (B.turn === 'brick') { wait -= dt; if (wait <= 0 && !stubs.some(q => q.on && !q.hit && q.z > -1.2)) { B.turn = 'bite'; bites = T.bites; wait = T.ready; fx.kick({ shake: 0.9, punch: 0.4 }); } } // 最後の柱が通りすぎてから、攻撃へ
+          else if (!atk) { wait -= dt; if (wait <= 0) { if (B.phase === 'fight') attack([heads[queue.shift()]], false); else attack(heads, true); } }
           else { atk.left -= dt; if (!atk.sprung && atk.left <= T.lunge) { atk.sprung = true; atk.list.forEach(h => go(h, 'lunge')); if (atk.all) fx.kick({ shake: 1.6 }); } if (atk.left < 0) settle('miss'); }
           if (Math.random() < real * 14) { tmp.set(-1.6, -0.7, rnd(-10, 10)).applyMatrix4(mid.matrix); fx.puff(tmp.x, 0.3, tmp.z, rnd(0.3, 0.7)); }
         }
@@ -218,7 +221,7 @@
       camX: 0,
       camera(cam, k, tall) {
         const j = (n = 1) => rnd(-k, k) * n, t = B.t, look = V(), set = (x, y, z, a, b, c, fov) => { cam.position.set(x + j(), y + j(), z); look.set(a, b, c); cam.fov = fov + (tall ? 14 : 0) - fx.punch() * 8; cam.updateProjectionMatrix(); cam.lookAt(look); };
-        let rear = false; const chase = () => { B.camX = B.x * 0.4; set(B.camX, 3.1, -7.9, B.x * 0.55, 2.0, 9, 60); wide = Math.tan(cam.fov * Math.PI / 360) * cam.aspect * 7.9; };
+        let rear = false; const chase = () => { B.camX = B.x * 0.4; set(B.camX, 3.1 - 0.5 * B.fang, -7.9, B.x * 0.55, 2.0 + 0.5 * B.fang, 9, 60 - 4 * B.fang); wide = Math.tan(cam.fov * Math.PI / 360) * cam.aspect * 7.9; };
         if (B.phase === 'intro') {
           if (t < 1.05) { rear = true; const u = t / 1.05; set(3.1 - u * 0.5, 1.2, 5.6, 2.9, 1.75, -4, 58); } // 前から：主人公たちの後ろに、迫ってくる新幹線
           else if (t < 3.0) { const u = smooth(1.5, 2.4, t), w = smooth(2.5, 3, t); set(0.4 - u, 2.4 - u * 0.9, -8.4, lerp(4, 1.5, u), lerp(lerp(1.8, 7.5, u), 3, w), lerp(12, 24, u), 62); } // 後ろから：目の前で跳んで、屋根をぶち破る
