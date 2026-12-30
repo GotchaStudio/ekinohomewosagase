@@ -11,7 +11,9 @@
      stage.makeCrossing()   横から突っ込んでくる線路と警報機。場所は柱と柱の真ん中（12の倍数+6）にする
      stage.makeRubble()     瓦礫に崩れる新幹線。止まる所は side*stopX。blow(i, 強さ)＝へこみ、crack＝ひび（0〜1）、fall＝崩れ始めてからの秒数
      stage.makeCrush()     潰れる新幹線。place(side, side*(stopX - 押し込み量), z)。押し込み量が full で全部鉄くず
-     stage.makeRound()      合気道で折り返す新幹線。使い方は同じ。立つ人は x = side*turnX、z = 線路 + turnR
+     stage.makeShred()      蹴りに貫かれて、中からはじけ飛ぶ新幹線。eye＝蹴りの先がどこまで進んだか（side をかけた位置）、rate＝貫く速さ（m/秒）
+     stage.makeWreck()      一発でぐちゃぐちゃになって飛んでいく新幹線。crumple＝潰れ具合 0〜1、spin＝回転、fly.set(奥へ, 上へ, 横へ)
+     stage.makeRound()      合気道で空へ受け流される新幹線。使い方は同じ。立つ人は x = side*turnX、z = 線路の上
      stage.makeSplit()      木刀で縦に割られた新幹線。place(side, x, z) は makeTrain と同じ
      stage.open(z)          z より奥の屋根・アーチ・柱を消す（ボス戦の青天井）。stage.back(true)＝後ろを振り返る画のとき、床を後ろへずらす
      stage.makeCars() / makeStub() / makeTower()   ボス戦の新幹線、突き刺さる柱、看板つきの巨大な柱
@@ -57,7 +59,7 @@
     lines(box(0.09, 0.12, ZL), lam(0xc9d2d8), BED + 0.11, beds, [-0.72, 0.72]);
 
     // ───────── レンガのアーチ：ホームの真ん中を奥へ続く。柱の上のアーチは壊れない ─────────
-    const SPRING = 4.4, RISE = 1.9, TOP = 7.3, COL = 0.8, HALF = L / 2 - COL, THICK = 1.2; // 柱の高さ、アーチの盛り上がり、壁の上端、柱の半幅、アーチの半幅、厚み
+    const SPRING = 4.4, RISE = 1.9, TOP = 7.3, COL = 1.6, HALF = L / 2 - COL, THICK = 2.4; // 柱の高さ、アーチの盛り上がり、壁の上端、柱の半幅、アーチの半幅、厚み
     const tee = new THREE.Shape(); tee.moveTo(-COL, SPRING); tee.lineTo(COL, SPRING); tee.absellipse(L / 2, SPRING, HALF, RISE, Math.PI, Math.PI / 2, true); tee.lineTo(L / 2, TOP); tee.lineTo(-L / 2, TOP); tee.lineTo(-L / 2, SPRING + RISE); tee.absellipse(-L / 2, SPRING, HALF, RISE, Math.PI / 2, 0, true);
     const teeGeo = new THREE.ExtrudeGeometry(tee, { depth: THICK, bevelEnabled: false, curveSegments: 24 }); teeGeo.translate(0, 0, -THICK / 2); { const uv = teeGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / TILE, uv.getY(i) / TILE); } teeGeo.rotateY(Math.PI / 2);
     const quarter = s => { const g = new THREE.TorusGeometry(HALF, 0.1, 8, 26, Math.PI / 2); if (s > 0) g.rotateZ(Math.PI / 2); g.scale(1, RISE / HALF, THICK / 0.2 + 0.5); g.translate(s * L / 2, SPRING, 0); g.rotateY(Math.PI / 2); return g; };
@@ -93,7 +95,7 @@
     const headGeo = carGeo(true), midGeo = carGeo(false), headMap = livery(true), midMap = livery(false);
     const CARS = 3, STEP = CAR + 0.35, SPAN = CARS * STEP - 0.35, LIFT = 0.85;
     // 割れた断面：車内の座席と、緑に焼けたふち
-    const STOP_X = 2.42, CRUSH = 0.065, TURN_X = 3.3, TURN_R = 2.45, CUT_X = 1.8, insideMap = canvas(1024, 256, c => {
+    const WRECK = 0.15, STOP_X = 2.42, CRUSH = 0.065, TURN_X = 3.3, CUT_X = 1.8, insideMap = canvas(1024, 256, c => {
       c.fillStyle = '#2c2a30'; c.fillRect(0, 0, 1024, 256); c.fillStyle = '#e8dcc2'; c.fillRect(0, py(2.4), 1024, py(0.2) - py(2.4)); c.fillStyle = '#fff6d8'; c.fillRect(0, py(2.4), 1024, 8); c.fillStyle = '#7b6a5c'; c.fillRect(0, py(0.2), 1024, 12);
       for (let z = 0.9; z < CAR - 1; z += 1.1) { // 窓、荷物棚、座席（背もたれ・座面・脚・ひじかけ）
         c.fillStyle = '#9fd0ea'; c.beginPath(); c.roundRect(px(z + 0.1), py(1.9), px(0.75), py(1.3) - py(1.9), 8); c.fill();
@@ -108,9 +110,9 @@
       for (let i = 0; i < n; i += 3) { const c = [0, 1, 2].map(k => (p.getComponent(i, k) + p.getComponent(i + 1, k) + p.getComponent(i + 2, k)) / 3), a = Math.atan2(c[1] - 1, c[0]) / Math.PI / 2 + 0.5, row = Math.floor((c[2] + 0.45 * Math.sin(a * 19)) / 1.15), k = row + ':' + Math.floor(a * 10 + (row % 2) * 0.5), s = sum[k] = sum[k] || [0, 0, 0, 0]; c.forEach((v, q) => { s[q] += v; }); s[3]++; key.push(k); }
       for (let i = 0; i < n; i++) { const s = sum[key[Math.floor(i / 3)]]; aC.set([s[0] / s[3], s[1] / s[3], s[2] / s[3]], i * 3); } g.setAttribute('aC', new THREE.BufferAttribute(aC, 3)); return g; };
     function makeTrain(hs = 0) { // hs=4：3発でへこみ、ひびが入って瓦礫に崩れる
-      // hs：0＝まるごと、±1＝縦に割れた片側、2＝合気道で折り返す、3＝止められて潰れる
+      // hs：0＝まるごと、±1＝縦に割れた片側、2＝合気道で空へ反り上がる、3＝止められて潰れる、5＝光線で先頭から蒸発する
       // 車体をゴムのように曲げる：bend=中央（主人公の頭上）で持ち上がる高さ、up=通りすぎた先で空へ打ち上がる強さ
-      const u = { wide: { value: 6.8 }, bend: { value: 0 }, up: { value: 0 }, side: { value: 1 }, axis: { value: 0 }, hs: { value: hs }, nose: { value: 0 }, sq: { value: 0 }, fall: { value: 0 }, crack: { value: 0 }, dent: { value: [0, 1, 2].map(() => new THREE.Vector4()) } };
+      const u = { wide: { value: 6.8 }, bend: { value: 0 }, up: { value: 0 }, side: { value: 1 }, axis: { value: 0 }, hs: { value: hs }, nose: { value: 0 }, sq: { value: 0 }, fall: { value: 0 }, crack: { value: 0 }, sand: { value: 0 }, burn: { value: -9 }, ink: { value: 0 }, wreck: { value: 0 }, spin: { value: 0 }, eye: { value: 1 }, rate: { value: 55 }, fly: { value: new THREE.Vector3() }, dent: { value: [0, 1, 2].map(() => new THREE.Vector4()) } };
       const bendy = m => { if (hs === 4) {
           m.side = THREE.DoubleSide; m.customProgramCacheKey = () => 'kago-rubble'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
             s.vertexShader = 'attribute vec3 aC; uniform float side, axis, nose, fall, crack; uniform vec4 dent[3]; varying float vCr; varying vec3 vP;\nfloat rub(vec3 p, float k) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72)) + k) * 4375.85); }\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); vec3 wc = (modelMatrix * vec4(aC, 1.)).xyz, r = vec3(rub(aC, 0.), rub(aC, 2.1), rub(aC, 4.7)); float am = 0., b = side * wc.x - nose;
@@ -120,8 +122,8 @@
                 float tt = max(0., fall - b * .012 - max(0., wc.y) * .05 - r.x * .16), h0 = .1 + r.y * .8, tl = sqrt(max(.01, wc.y - h0) / 7.5), k = min(tt, tl), an = (r.z - .5) * 9. * k; vec3 rel = wp.xyz - wc, ax = normalize(r - .5 + .01);
                 rel = rel * cos(an) + cross(ax, rel) * sin(an) + ax * dot(ax, rel) * (1. - cos(an)); wc.y += -7.5 * k * k + .22 * r.z * abs(sin((tt - k) * 10.)) * exp(-(tt - k) * 6.); wc.x += side * (r.x - .4) * 2. * k; wc.z += ((wc.z - axis) * .7 + (r.y - .5) * 2.4) * k; wp.xyz = wc + rel; wp.y = max(.03, wp.y); am = max(am, .7 * smoothstep(0., .12, tt)); }
               vCr = am; vec4 mvPosition = viewMatrix * wp; vP = mvPosition.xyz; gl_Position = projectionMatrix * mvPosition;`);
-            s.fragmentShader = 'varying float vCr; varying vec3 vP;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
-              if (vCr > .01) { vec3 fn = normalize(cross(dFdx(vP), dFdy(vP))); float li = .3 + .8 * abs(dot(fn, normalize(vec3(.35, .8, .45)))); gl_FragColor.rgb = mix(gl_FragColor.rgb, (gl_FragColor.rgb * .72 + vec3(.05, .045, .045)) * li, vCr); if (!gl_FrontFacing) gl_FragColor.rgb *= .5; }`); }; return m; }
+            s.fragmentShader = 'uniform float sand; varying float vCr; varying vec3 vP;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+              if (vCr > .01) { vec3 fn = normalize(cross(dFdx(vP), dFdy(vP))); float li = .3 + .8 * abs(dot(fn, normalize(vec3(.35, .8, .45)))); gl_FragColor.rgb = mix(gl_FragColor.rgb, (mix(gl_FragColor.rgb, vec3(.86, .7, .46), sand * .62) * .72 + vec3(.05, .045, .045)) * li, vCr); if (!gl_FrontFacing) gl_FragColor.rgb *= .5; }`); }; return m; }
         if (hs === 3) { // 手のひら（STOP_X）で先頭が止まり、後ろから順に追突して潰れていく。潰れた所は、しわくちゃの鉄に変わる
           m.side = THREE.DoubleSide; m.customProgramCacheKey = () => 'kago-crush'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
             s.vertexShader = 'uniform float side, axis, nose, sq; varying float vCr; varying vec3 vP;\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); float S = ${STOP_X.toFixed(2)}, b = side * wp.x - nose, c = max(0., S - nose) / ${(1 - CRUSH).toFixed(3)}, am = b < c ? min(1., (c - b) * .45) : 0., lat = wp.z - axis, hh = wp.y; vCr = am;
@@ -130,10 +132,35 @@
               vec4 mvPosition = viewMatrix * wp; vP = mvPosition.xyz; gl_Position = projectionMatrix * mvPosition;`);
             s.fragmentShader = 'varying float vCr; varying vec3 vP;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
               if (vCr > .01) { vec3 fn = normalize(cross(dFdx(vP), dFdy(vP))); float li = .3 + .8 * abs(dot(fn, normalize(vec3(.35, .8, .45)))), sp = pow(abs(dot(fn, normalize(vec3(-.4, .55, .7)))), 14.); gl_FragColor.rgb = mix(gl_FragColor.rgb, (gl_FragColor.rgb * .42 + vec3(.1, .098, .1)) * li + sp * .3, vCr * .92); }`); }; return m; }
-        if (hs === 2) { // 合気道：手の所（TURN_X）から半円を描いて折り返し、ひっくり返りながら来た方へ飛んでいく
-          m.customProgramCacheKey = () => 'kago-round'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
-            s.vertexShader = 'uniform float side, axis;\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); float R = ${TURN_R.toFixed(2)}, d = max(0., ${TURN_X.toFixed(2)} - side * wp.x), ph = min(d / R, 3.14159), e = max(0., d - 3.14159 * R), lat = wp.z - axis, ro = min(max(0., e - 3.) * .07, 3.4), hh = wp.y - 1.9;
-              if (d > 0.) { float l2 = lat * cos(ro) - hh * sin(ro); hh = lat * sin(ro) + hh * cos(ro); wp.x = side * (${TURN_X.toFixed(2)} - R * sin(ph) + e + l2 * sin(ph)); wp.z = axis + R * (1. - cos(ph)) + l2 * cos(ph); wp.y = 1.9 + hh + .02 * pow(max(0., e - 4.), 2.); } vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`); }; return m; }
+        if (hs === 2) { // 合気道：手の所（TURN_X）の手前から上へ反り、頭の上を越えて、ひねりながら空へ抜ける。ink＝1 で、筆で刷いたような濃淡になる
+          m.customProgramCacheKey = () => 'kago-rise'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
+            s.vertexShader = 'uniform float side, axis, nose; varying vec3 vS;\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); float X0 = ${(TURN_X + 3.15).toFixed(2)}, R = 4.2, M = 1.13, d = max(0., X0 - side * wp.x), ph = min(d / R, M), e = max(0., d - M * R), lat = wp.z - axis, hh = wp.y - .2, ro = min(max(0., e - 2.) * .06, 1.4); vS = vec3(side * wp.x - nose, lat, hh);
+              if (d > 0.) { float h2 = hh - 1.7, l2 = lat * cos(ro) - h2 * sin(ro); hh = 1.7 + lat * sin(ro) + h2 * cos(ro); wp.x = side * (X0 - R * sin(ph) - e * cos(M) + hh * sin(ph)); wp.y = .2 + R * (1. - cos(ph)) + e * sin(M) + hh * cos(ph); wp.z = axis + l2; } vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
+            s.fragmentShader = 'uniform float ink; varying vec3 vS;\nfloat h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\nfloat n1(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1., 0.)), f.x), mix(h1(i + vec2(0., 1.)), h1(i + 1.), f.x), f.y); }\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+              if (ink > .5) { float g = dot(gl_FragColor.rgb, vec3(.3, .59, .11)), ar = atan(vS.z - 1.7, vS.y) * 7., st = n1(vec2(ar * 2.6, vS.x * .16)) * .6 + n1(vec2(ar * 8., vS.x * .4)) * .4, low = 1. - smoothstep(.3, 2.3, vS.z); gl_FragColor.rgb = vec3(clamp(smoothstep(.12, .75, g) * mix(1., .25, smoothstep(.62 - .3 * low, .72 - .3 * low, st)) + .05, 0., 1.)); }`); }; return m; }
+        if (hs === 5) { // burn＝鼻先から何m目まで消えたか。境目は白く焼けて虹色に光り、ふくらんでちぎれる
+          m.side = THREE.DoubleSide; m.customProgramCacheKey = () => 'kago-vapor'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
+            s.vertexShader = 'uniform float side, axis, nose, burn; varying float vB; varying vec3 vW;\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); vB = side * wp.x - nose; vW = vec3(vB, wp.y, wp.z - axis); float hot = 1. - smoothstep(0., 5., vB - burn); wp.y += hot * ((wp.y - 1.6) * .28 + .16 * sin(vB * 5. + burn * 3.)); wp.z += hot * ((wp.z - axis) * .28 + .16 * sin(vB * 4.3 + wp.y * 3. - burn * 2.)); vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
+            s.fragmentShader = 'uniform float burn; varying float vB; varying vec3 vW;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+              float ve = vB - burn + .8 * sin(vW.x * 3.1 + vW.y * 2.3) * sin(vW.z * 3.7 - vW.y * 1.9) + .45 * sin(vW.x * 7. + vW.z * 6. + vW.y * 8.); if (ve < 0.) discard;
+              float vh = 1. - smoothstep(.6, 5., ve); gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(clamp(abs(mod(ve * 1.3 + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.), vec3(1.), 1. - smoothstep(.3, 1.6, ve)), vh);`); }; return m; }
+        if (hs === 7) { // 蹴りが車体の中を突き抜ける：通りすぎた所（side*eye より手前）から、ひとかたまりずつ外へはじけ飛ぶ
+          m.side = THREE.DoubleSide; m.customProgramCacheKey = () => 'kago-pierce'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
+            s.vertexShader = 'attribute vec3 aC; uniform float side, axis, eye, rate; varying float vCr; varying vec3 vP;\nfloat rub(vec3 p, float k) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72)) + k) * 4375.85); }\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); vec3 wc = (modelMatrix * vec4(aC, 1.)).xyz, r = vec3(rub(aC, 0.), rub(aC, 2.1), rub(aC, 4.7)); float a = (eye - side * wc.x + r.x * .8) / rate; vCr = 0.;
+              if (a > 0.) { vec2 o = normalize(vec2(wc.y - 1.8, wc.z - axis) + (r.yz - .5) * .9); float sp = 9. + 14. * r.z, tu = a * (7. + 11. * r.y); vec3 rel = wp.xyz - wc, ax = normalize(r - .5 + .01);
+                rel = rel * cos(tu) + cross(ax, rel) * sin(tu) + ax * dot(ax, rel) * (1. - cos(tu)); wc += vec3(side * (6. + 22. * r.x) * a, o.x * sp * a + 4. * a - 7. * a * a, o.y * sp * a); wc.y = max(.08, wc.y); wp.xyz = wc + rel; wp.y = max(.03, wp.y); vCr = smoothstep(0., .05, a); }
+              vec4 mvPosition = viewMatrix * wp; vP = mvPosition.xyz; gl_Position = projectionMatrix * mvPosition;`);
+            s.fragmentShader = 'varying float vCr; varying vec3 vP;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+              if (vCr > .01) { vec3 fn = normalize(cross(dFdx(vP), dFdy(vP))); float li = .45 + .75 * abs(dot(fn, normalize(vec3(.35, .8, .45)))); gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * li, vCr); if (!gl_FrontFacing) gl_FragColor.rgb *= 1. - .55 * vCr; }`); }; return m; }
+        if (hs === 6) { // 殴られた鼻先から、しわが一気に後ろへ走り、車体全部がねじれた鉄の塊に縮む。そのまま回りながら飛んでいく
+          m.side = THREE.DoubleSide; m.customProgramCacheKey = () => 'kago-wreck'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
+            s.vertexShader = 'uniform float side, axis, nose, wreck, spin; uniform vec3 fly; varying float vCr; varying vec3 vP;\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); float b = side * wp.x - nose, am = smoothstep(0., 5., min(1., wreck * 2.) * 68. - b), lat = wp.z - axis, hh = wp.y - 1.7, squeeze = 1. - ${(1 - WRECK).toFixed(2)} * wreck, mid = ${(WRECK * SPAN / 2).toFixed(2)}; vCr = am;
+              float tw = am * (1.1 * sin(b * .13 + .6) + .5 * sin(b * .31)), l2 = lat * cos(tw) - hh * sin(tw); hh = lat * sin(tw) + hh * cos(tw); lat = l2; float b0 = b;
+              b = b * squeeze + am * (.5 * sin(b0 * .9 + lat * 2.4 + hh * 1.7) + .1 * sin(b0 * 4.1 - hh * 5.)); hh += am * (.8 * sin(b0 * .27 + 2.) + .38 * sin(b0 * .83 + lat * 2.9 + 1.7) + .1 * sin(b0 * 3.1 + lat * 6.)); lat += am * (.8 * sin(b0 * .21 + .4) + .4 * sin(b0 * .71 + hh * 2.6) + .1 * sin(b0 * 3.7 + lat * 4.));
+              vec3 q = vec3(b - mid, vec2(hh, lat) * (1. - .3 * wreck)), ax = normalize(vec3(.3, .35, 1.)); q = q * cos(spin) + cross(ax, q) * sin(spin) + ax * dot(ax, q) * (1. - cos(spin));
+              wp.xyz = vec3(side * (nose + mid + q.x + fly.x), max(.05, 1.7 + q.y + fly.y), axis + q.z + fly.z); vec4 mvPosition = viewMatrix * wp; vP = mvPosition.xyz; gl_Position = projectionMatrix * mvPosition;`);
+            s.fragmentShader = 'varying float vCr; varying vec3 vP;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+              if (vCr > .01) { vec3 fn = normalize(cross(dFdx(vP), dFdy(vP))); float li = .3 + .8 * abs(dot(fn, normalize(vec3(.35, .8, .45)))), sp = pow(abs(dot(fn, normalize(vec3(-.4, .55, .7)))), 14.); gl_FragColor.rgb = mix(gl_FragColor.rgb, (gl_FragColor.rgb * .85 + vec3(.05)) * li + sp * .35, vCr * .95); }`); }; return m; }
         if (hs) { // 木刀の所（CUT_X）を過ぎた部分から、左右へ開いて外へ倒れる
           m.customProgramCacheKey = () => 'kago-split'; m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
             s.vertexShader = 'uniform float side, axis, hs; varying float vLat;\n' + s.vertexShader.replace('#include <project_vertex>', `vec4 wp = modelMatrix * vec4(transformed, 1.); vLat = (wp.z - axis) * hs; float past = max(0., ${CUT_X.toFixed(2)} - side * wp.x), th = hs * min(past * .022, .8), lat = wp.z - axis, hh = wp.y; wp.z = axis + lat * cos(th) + hh * sin(th) + hs * (1.75 * (1. - exp(-past * .9)) + past * .05); wp.y = hh * cos(th) - lat * sin(th) + abs(sin(th)) * 1.6; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
@@ -141,7 +168,7 @@
         m.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = 'uniform float bend, up, side, wide;\n' + s.vertexShader.replace('#include <project_vertex>', 'vec4 wp = modelMatrix * vec4(transformed, 1.); float past = max(0., -side * wp.x - 5.); wp.y += bend * exp(-wp.x * wp.x / (wp.x > 0. ? wide : 6.8)) + up * pow(past, 1.5) * .06; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;'); }; return m; };
       const headMat = bendy(lam(0xffffff, { map: headMap })), midMat = bendy(lam(0xffffff, { map: midMap })), black = bendy(lam(0x20242c)), lamp = bendy(new THREE.MeshBasicMaterial({ color: 0xfff6cf })), red = bendy(new THREE.MeshBasicMaterial({ color: 0xff4a3c }));
       const g = new THREE.Group(); g.position.y = LIFT; g.visible = false; root.add(g); // 原点は先頭の鼻先
-      const add = (geo, mat, parent) => { const m = new THREE.Mesh(hs === 4 ? shatter(geo) : geo, mat); m.frustumCulled = false; parent.add(m); return m; };
+      const add = (geo, mat, parent) => { const m = new THREE.Mesh(hs === 4 || hs === 7 ? shatter(geo) : geo, mat); m.frustumCulled = false; parent.add(m); return m; };
       const end = (z, turn, light) => { const e = new THREE.Group(); e.position.z = z; e.rotation.y = turn; add(headGeo, headMat, e); both(s => { const b = add(new THREE.SphereGeometry(0.15, 14, 10), light, e); b.scale.set(1, 0.7, 2.2); b.position.set(s * 0.74, 0.92, 17.55); }); g.add(e); };
       end(-CAR, 0, lamp); end(-SPAN + CAR, Math.PI, red);
       for (let i = 1; i < CARS - 1; i++) add(midGeo, midMat, g).position.z = -i * STEP - CAR;
@@ -154,15 +181,30 @@
       const q = makeTrain(4), u = q.u, N = 230, any = (a, b) => a + rnd() * (b - a), SPOTS = [[2.5, 2.0, 0.85], [5.4, 3.0, 1.0], [4.3, 1.3, 1.35]], o = new THREE.Object3D(), c = new THREE.Color(); // SPOTS：3発が入る所（鼻先からの奥行き、高さ、カメラ側への横ずれ）
       const chunks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), N); chunks.frustumCulled = false; chunks.castShadow = true; chunks.visible = false; root.add(chunks);
       const bits = Array.from({ length: N }, (_, i) => { chunks.setColorAt(i, c.setHex([0xe9edf3, 0xc3cad4, 0x8d97a6, 0x5a5f69, 0x1b4fb4, 0x3a3d45][i % 6])); const b = 0.6 + 27 * Math.pow(rnd(), 1.4), top = 3.5 - 2.7 * Math.pow(Math.max(0, 1 - b / 9), 2.1), z = any(-1.15, 1.15); return { b, y: any(0.3, Math.max(0.5, top)), z, rest: 0.1 + any(0, 0.95) * (1 - Math.abs(z) / 1.6), vx: any(-1, 1.1), vz: any(-1.6, 1.6) + z * 0.6, w: [any(-6, 6), any(-6, 6), any(-6, 6)], s: [any(0.12, 0.4), any(0.1, 0.27), any(0.12, 0.36)], d: any(0, 0.16) }; });
-      const { place, hide } = q; let fall = 0;
+      // 砂：割れ目から筋になって流れ落ち、下に山を作る。pour＝こぼれ始めてからの秒数。崩れ始めるのは SAND 秒後
+      const SAND = 0.8, G = 20000, S = 50, gp = new Float32Array(G * 3), gd = new Float32Array(G), gr = new Float32Array(G * 3), src = Array.from({ length: S }, (_, i) => { const b = i < 5 ? any(1.1, 2.6) : 0.8 + 25 * Math.pow(rnd(), 1.35), side = i < 5 ? any(-0.5, 0.8) : rnd() < 0.7 ? 1 : -1, t = Math.max(0, 1 - b / 9), top = 3.75 - 2.95 * Math.pow(t, 2.1); return { b, y: i < 5 ? any(1.1, 1.7) : any(0.45, 0.85) * top, z: i < 5 ? side : side * 1.62 * (1 - 0.55 * t * t), d: i < 5 ? any(0, 0.2) : 0.15 + b * 0.03 + any(0, 0.35), w: any(0.05, 0.2), n: i < 5 ? 2.2 : any(1, 1.6) }; });
+      for (let i = 0; i < G; i++) { const p = src[i % S], late = p.n * Math.pow(rnd(), 0.9), y = Math.max(0.35, p.y - Math.max(0, p.d + late - SAND - p.b * 0.012 - 0.3) * 2.2); gp.set([p.b + any(-p.w, p.w), y + any(-0.04, 0.04), p.z + any(-0.05, 0.05)], i * 3); gd[i] = p.d + late; gr.set([rnd(), rnd(), rnd()], i * 3); }
+      const grainG = new THREE.BufferGeometry(); grainG.setAttribute('position', new THREE.BufferAttribute(gp, 3)); grainG.setAttribute('aD', new THREE.BufferAttribute(gd, 1)); grainG.setAttribute('aR', new THREE.BufferAttribute(gr, 3));
+      const grainU = { pour: { value: 0 }, px: { value: 900 } }, grains = new THREE.Points(grainG, new THREE.ShaderMaterial({ uniforms: grainU, vertexShader: `attribute float aD; attribute vec3 aR; uniform float pour, px; varying vec3 vC;
+        void main() { float tt = pour - aD, r = length(aR.yz - .5) * 1.4, rest = .04 + .5 * max(0., 1. - r) * smoothstep(0., 2.2, aD), k = min(tt, sqrt(max(.01, position.y - rest) / 4.6)); vec3 p = position; p.y -= 4.6 * k * k; p.x += (aR.y - .5) * 1.5 * k; p.z += (sign(position.z) * .35 + (aR.z - .5) * 1.5) * k; vC = mix(vec3(.72, .53, .3), vec3(.95, .82, .58), aR.x);
+          vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = tt < 0. ? vec4(2., 2., 2., 1.) : projectionMatrix * mv; gl_PointSize = max(1.5, (.034 + .034 * aR.x) * px * projectionMatrix[1][1] / -mv.z); }`,
+        fragmentShader: 'varying vec3 vC; void main() { if (length(gl_PointCoord - .5) > .5) discard; gl_FragColor = vec4(vC, 1.);\n#include <colorspace_fragment>\n}' })); grains.frustumCulled = false; grains.visible = false; root.add(grains);
+      const heapG = new THREE.SphereGeometry(1, 30, 10, 0, Math.PI * 2, 0, Math.PI / 2); { const p = heapG.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z), a = Math.atan2(z, x), w = 1 + 0.12 * Math.sin(a * 3 + 1) + 0.07 * Math.sin(a * 5); p.setXYZ(i, x * w, Math.pow(Math.max(0, 1 - r), 1.15), z * w); } heapG.computeVertexNormals(); } // 裾の広がった、砂の山
+      const heaps = src.filter((_, i) => i % 5 !== 1).map((p, i) => { const m = new THREE.Mesh(heapG, lam([0xdcbc84, 0xd2ae74, 0xe4c892][i % 3])); m.visible = false; m.receiveShadow = m.castShadow = true; m.rotation.y = i * 1.9; m.userData = { b: p.b, z: p.z * 1.25, d: p.d + 0.35, r: any(0.7, 1.35), h: any(0.28, 0.6) }; root.add(m); return m; });
+      const { place, hide } = q; let fall = 0, pour = -1;
       Object.defineProperties(q, { fall: { get: () => fall, set(v) { fall = u.fall.value = v; } }, crack: { set(v) { u.crack.value = v; } } });
-      return Object.assign(q, { stopX: 1.3, spots: SPOTS, blow(i, v) { u.dent.value[i].set(...SPOTS[i], v); },
-        reset() { q.fall = 0; q.crack = 0; SPOTS.forEach((_, i) => q.blow(i, 0)); hide(); chunks.visible = false; }, hide() { q.reset(); },
-        place(side, x, z) { place(side, x, z); chunks.visible = fall > 0; if (!chunks.visible) return; chunks.position.set(x, 0, z);
+      Object.defineProperty(q, 'sand', { set(v) { pour = v; u.sand.value = v < 0 ? 0 : 1; } }); // 砂がこぼれ始めてからの秒数。-1＝砂なし
+      return Object.assign(q, { SAND, spots: SPOTS, blow(i, v, at = SPOTS[i]) { u.dent.value[i].set(...at, v); },
+        reset() { q.fall = 0; q.crack = 0; q.sand = -1; SPOTS.forEach((_, i) => q.blow(i, 0)); hide(); chunks.visible = grains.visible = false; heaps.forEach(m => { m.visible = false; }); }, hide() { q.reset(); },
+        place(side, x, z) { place(side, x, z); const on = pour >= 0, s = fall > 0 ? fall + SAND : pour; grains.visible = on; if (on) { grainU.pour.value = s; grainU.px.value = innerHeight * Math.min(devicePixelRatio, 2) / 2; grains.position.set(x, 0, z); grains.scale.x = side; } heaps.forEach(m => { const h = m.userData, g = on ? 1 - Math.exp(-Math.max(0, s - h.d) * 1.5) : 0; m.visible = g > 0.01; m.position.set(x + side * h.b, 0, z + h.z); m.scale.set(h.r * Math.sqrt(g), h.h * g, h.r * Math.sqrt(g)); });
+          chunks.visible = fall > 0; if (!chunks.visible) return; chunks.position.set(x, 0, z);
           bits.forEach((p, i) => { const tt = Math.max(0, fall - p.b * 0.012 - p.y * 0.05 - p.d), tl = Math.sqrt(Math.max(0.01, p.y - p.rest) / 7.5), k = Math.min(tt, tl), e = tt - k; o.position.set(side * (p.b + p.vx * k), p.y - 7.5 * k * k + 0.2 * Math.abs(Math.sin(e * 10)) * Math.exp(-e * 6), p.z + p.vz * k); o.rotation.set(p.w[0] * k, p.w[1] * k, p.w[2] * k); if (tt > 0) o.scale.set(...p.s); else o.scale.setScalar(0); o.updateMatrix(); chunks.setMatrixAt(i, o.matrix); }); chunks.instanceMatrix.needsUpdate = true; } });
     }
+    function makeVapor() { const q = makeTrain(5), { hide } = q; q.full = SPAN + 5; return Object.defineProperty(Object.assign(q, { hide() { hide(); q.u.burn.value = -9; } }), 'burn', { set(v) { q.u.burn.value = v; } }); }
     function makeCrush() { const q = makeTrain(3); q.stopX = STOP_X; q.full = SPAN * (1 - CRUSH) + 2.5; return q; }
-    function makeRound() { const q = makeTrain(2); q.turnX = TURN_X; q.turnR = TURN_R; return q; }
+    function makeWreck() { const q = makeTrain(6), { hide } = q; return Object.defineProperties(Object.assign(q, { fly: q.u.fly.value, hide() { hide(); q.u.wreck.value = q.u.spin.value = 0; q.fly.set(0, 0, 0); } }), { crumple: { set(v) { q.u.wreck.value = v; } }, spin: { set(v) { q.u.spin.value = v; } } }); }
+    function makeShred() { const q = makeTrain(7); return Object.defineProperties(q, { eye: { set(v) { q.u.eye.value = v; } }, rate: { set(v) { q.u.rate.value = v; } } }); }
+    function makeRound() { const q = makeTrain(2); q.turnX = TURN_X; return q; }
     function makeSplit() { const h = [makeTrain(1), makeTrain(-1)]; return { span: SPAN, cutX: CUT_X, place(side, x, z) { h.forEach(q => q.place(side, x, z)); }, hide() { h.forEach(q => q.hide()); } }; }
 
     // ───────── 横から突っ込んでくる線路と、警報機、ヘッドライトの光 ─────────
@@ -186,28 +228,37 @@
     }
 
     // ───────── アーチの柱：当たるとレンガ1個ずつに分かれて飛ぶ ─────────
-    const BH = 0.244, BZ = COL * 2 / 3, dummy = new THREE.Object3D(), col = new THREE.Color(), any = (a, b) => a + Math.random() * (b - a), cells = [];
-    for (let r = 0; r < Math.round(SPRING / BH); r++) for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) { const y = (r + 0.5) * BH; cells.push({ x: (i - 1) * THICK / 3, y, z: (k - 1) * BZ, white: y < 0.4 || BANDS.some(b => Math.abs(y - b) < 0.12) }); }
-    const brickGeo = new THREE.BoxGeometry(THICK / 3 - 0.02, BH - 0.02, BZ - 0.02);
+    const BH = 0.244, CX = 4, CZ = 4, dummy = new THREE.Object3D(), col = new THREE.Color(), any = (a, b) => a + Math.random() * (b - a), cells = [];
+    for (let r = 0; r < Math.round(SPRING / BH); r++) for (let i = 0; i < CX; i++) for (let k = 0; k < CZ; k++) { const y = (r + 0.5) * BH; cells.push({ x: ((i + 0.5) / CX - 0.5) * THICK, y, z: ((k + 0.5) / CZ - 0.5) * COL * 2, white: y < 0.4 || BANDS.some(b => Math.abs(y - b) < 0.12) }); }
+    const brickGeo = new THREE.BoxGeometry(0.38, BH - 0.02, 0.51); // 折れ口に残るレンガ
+    // 砕けた岩：角の欠けた、いびつな塊。大きな塊・中くらい・細かい破片が混ざり、弾まずにドスンと落ちて止まる
+    const rockGeo = (() => { const g = new THREE.BoxGeometry(0.44, 0.34, 0.44, 2, 2, 2).toNonIndexed(), p = g.attributes.position, h = (x, y, z, s) => { const q = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + s * 19.3) * 43758.5; return q - Math.floor(q) - 0.5; }; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = 0.25 / Math.max(0.01, Math.hypot(x, y, z)), u = 0.3; p.setXYZ(i, x * (1 - u + u * r) + h(x, y, z, 1) * 0.12, y * (1 - u + u * r) + h(x, y, z, 2) * 0.1, z * (1 - u + u * r) + h(x, y, z, 3) * 0.12); } g.deleteAttribute('uv'); g.computeVertexNormals(); return g; })();
+    const chunk = big => { const q = Math.random(), k = big * (q < 0.16 ? any(1.7, 2.6) : q < 0.5 ? any(0.8, 1.3) : any(0.28, 0.6)); return [k * any(0.8, 1.25), k * any(0.8, 1.15), k * any(0.8, 1.25)]; };
+    const rockTint = white => white ? col.setHSL(0.1, any(0.1, 0.25), any(0.68, 0.85)) : col.setHSL(any(0.01, 0.045), any(0.38, 0.58), any(0.2, 0.4));
+    const burst = (p, side, v, q, big = 1.25) => { // side：左右どちらへ。当たった高さは爆ぜ、上のほうは崩れ落ちてくる
+      const size = chunk(big), k = (size[0] + size[1] + size[2]) / 3, near = Math.exp(-(((p.y - 1) / 1.1) ** 2)), light = 1 / (0.55 + 0.6 * k), s = Math.abs(side) > 0.1 ? Math.sign(side) : Math.random() < 0.5 ? -1 : 1;
+      return { p, k: size, low: 0.15 * size[1], v: new THREE.Vector3(s * (any(4.5, 8) + near * any(3, 9) * light), any(-3, 0) + near * any(2, 8) * light, v * (0.25 + near * any(0.4, 1.3) * light) + any(-1, 1)), q, w: new THREE.Vector3(any(-9, 9), any(-6, 6), any(-9, 9)).multiplyScalar(light) };
+    };
+    const tumble = (b, dt, floor) => { // 重く落ちる
+      b.v.y -= 32 * dt; b.p.addScaledVector(b.v, dt); b.q.x += b.w.x * dt; b.q.y += b.w.y * dt; b.q.z += b.w.z * dt;
+      if (b.p.y < floor + b.low) { b.p.y = floor + b.low; b.v.y = 0; const f = Math.exp(-dt * 9); b.v.x *= f; b.v.z *= f; b.w.multiplyScalar(Math.exp(-dt * 13)); }
+    };
+    const setRock = (b, m, i, x, z) => { dummy.position.set(b.p.x + x, b.p.y, b.p.z + z); dummy.rotation.copy(b.q); dummy.scale.set(...b.k); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); dummy.scale.setScalar(1); };
     class Pillar {
       constructor(z) {
         this.whole = new THREE.Group(); column.forEach(([g, m, y]) => { const q = new THREE.Mesh(g, m); q.position.y = y; q.castShadow = true; this.whole.add(q); });
-        this.m = new THREE.InstancedMesh(brickGeo, new THREE.MeshLambertMaterial(), cells.length); this.m.castShadow = true; this.m.frustumCulled = false; root.add(this.whole, this.m);
-        cells.forEach((c, i) => this.m.setColorAt(i, c.white ? col.setHex(0xf0e8d8) : col.setHSL(any(0.015, 0.04), any(0.5, 0.62), any(0.3, 0.42)))); this.reset(z);
+        this.m = new THREE.InstancedMesh(rockGeo, new THREE.MeshLambertMaterial(), cells.length); this.m.castShadow = true; this.m.frustumCulled = false; root.add(this.whole, this.m);
+        cells.forEach((c, i) => this.m.setColorAt(i, rockTint(c.white))); this.reset(z);
       }
       get front() { return this.z - stage.travel - COL; }
       reset(z) { this.z = z; this.broken = false; this.whole.visible = true; this.m.visible = false; }
       smash(v) {
         this.broken = true; this.whole.visible = false; this.m.visible = true;
-        this.b = cells.map(c => { const near = Math.exp(-(((c.y - 0.9) / 1.3) ** 2)), s = c.x > 0.1 ? 1 : c.x < -0.1 ? -1 : Math.random() < 0.5 ? -1 : 1; return { p: new THREE.Vector3(c.x, c.y, c.z), v: new THREE.Vector3(s * (any(1.5, 5) + near * any(1, 5)), any(-0.5, 2.5) + near * any(1, 6), v * (0.35 + near * any(0.5, 1.2)) + any(-1.5, 1.5)), q: new THREE.Euler(), w: new THREE.Vector3(any(-10, 10), any(-10, 10), any(-10, 10)) }; });
+        this.b = cells.map(c => burst(new THREE.Vector3(c.x, c.y, c.z), c.x, v, new THREE.Euler(any(0, 3), any(0, 3), 0)));
       }
       step(dt) {
         const z = this.z - stage.travel; this.whole.position.z = z; if (!this.broken) return;
-        this.b.forEach((b, i) => {
-          b.v.y -= 14 * dt; b.p.addScaledVector(b.v, dt); b.q.x += b.w.x * dt; b.q.y += b.w.y * dt; b.q.z += b.w.z * dt;
-          const low = Math.abs(b.p.x) > EDGE ? BED + BH / 2 : BH / 2; if (b.p.y < low) { b.p.y = low; b.v.y = Math.abs(b.v.y) > 1 ? -b.v.y * 0.35 : 0; b.v.x *= 0.6; b.v.z *= 0.6; b.w.multiplyScalar(0.5); }
-          dummy.position.set(b.p.x, b.p.y, b.p.z + z); dummy.rotation.copy(b.q); dummy.updateMatrix(); this.m.setMatrixAt(i, dummy.matrix);
-        });
+        this.b.forEach((b, i) => { tumble(b, dt, Math.abs(b.p.x) > EDGE ? BED : 0); setRock(b, this.m, i, 0, z); });
         this.m.instanceMatrix.needsUpdate = true;
       }
       remove() { root.remove(this.whole, this.m); this.m.dispose(); }
@@ -223,20 +274,23 @@
       return [f, m, b];
     }
     // 地面に突き刺さった、折れた柱。fly＝飛んでくる途中、stand＝刺さった、smash＝砕ける
-    function makeStub() {
-      const ROWS = 13, H = ROWS * BH, g = new THREE.Group(), body = new THREE.Group(), tilt = new THREE.Euler(), M = new THREE.Matrix4(), cellsS = []; g.visible = false; root.add(g); g.add(body); body.position.y = -0.45;
-      const part = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; body.add(m); }; part(box(THICK, H, COL * 2), wallBrick, H / 2); [1.05, 1.95].forEach(y => part(box(THICK + 0.05, 0.14, COL * 2 + 0.05), stone, y));
-      for (let r = 0; r < ROWS; r++) for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) cellsS.push([(i - 1) * THICK / 3, (r + 0.5) * BH, (k - 1) * BZ, Math.abs((r + 0.5) * BH - 1.05) < 0.12 || Math.abs((r + 0.5) * BH - 1.95) < 0.12]);
-      { const j = new THREE.InstancedMesh(brickGeo, wallBrick, 7); [[-0.4, 0, -0.5], [0, 0, 0], [0.4, 0, 0.5], [0.4, 0, 0], [0, 0, 0.5], [0.4, 1, 0.5], [0, 1, 0.5]].forEach(([x, u, z], i) => { dummy.position.set(x, H + (u + 0.5) * BH, z); dummy.rotation.set(0, any(-0.1, 0.1), 0); dummy.updateMatrix(); j.setMatrixAt(i, dummy.matrix); }); body.add(j); } // 折れ口のギザギザ
-      const dirt = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.3, 0), lam(0x9a7a68), 9); for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28; dummy.position.set(Math.cos(a) * any(0.8, 1.1), 0.05, Math.sin(a) * any(0.95, 1.3)); dummy.rotation.set(any(0, 3), any(0, 3), 0); dummy.scale.setScalar(any(0.6, 1.2)); dummy.updateMatrix(); dirt.setMatrixAt(i, dummy.matrix); } dummy.scale.setScalar(1); g.add(dirt);
-      const bits = new THREE.InstancedMesh(brickGeo, new THREE.MeshLambertMaterial(), cellsS.length); bits.frustumCulled = false; bits.castShadow = true; bits.visible = false; root.add(bits); cellsS.forEach((c, i) => bits.setColorAt(i, c[3] ? col.setHex(0xf0e8d8) : col.setHSL(any(0.015, 0.04), any(0.5, 0.62), any(0.3, 0.42)))); let list = null, z = 0, x = 0;
-      const shade = new THREE.Mesh(new THREE.CircleGeometry(1.25, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2a1410, transparent: true, opacity: 0, depthWrite: false })); shade.visible = false; root.add(shade); // 落ちてくる所の影
-      return {
+    function makeStub(kind = '') { // kind：'slime' ヨダレまみれの毒々しい柱、'gold' 黄金に輝く柱
+      const DEEP = 1.8, ROWS = 13, H = ROWS * BH, g = new THREE.Group(), body = new THREE.Group(), tilt = new THREE.Euler(), M = new THREE.Matrix4(), cellsS = []; g.visible = false; root.add(g); g.add(body); body.position.y = -0.45;
+      const brickM = kind === 'slime' ? lam(0xa070b8, { map: wallBrick.map, emissive: 0x1a0a22 }) : kind === 'gold' ? lam(0xffd24a, { map: wallBrick.map, emissive: 0x7a5200 }) : wallBrick, bandM = kind === 'slime' ? lam(0x7cc23a, { emissive: 0x1c3a08 }) : kind === 'gold' ? lam(0xfff2b0, { emissive: 0x9a7010 }) : stone;
+      const part = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; body.add(m); }; part(box(THICK, H, DEEP), brickM, H / 2); [1.05, 1.95].forEach(y => part(box(THICK + 0.05, 0.14, DEEP + 0.05), bandM, y));
+      if (kind === 'slime') { const goo = new THREE.MeshBasicMaterial({ color: 0x9dff3a, transparent: true, opacity: 0.8 }), blob = new THREE.SphereGeometry(1, 12, 10); for (let k = 0; k < 14; k++) { const m = new THREE.Mesh(blob, goo), side = k % 4, y = any(0.4, H - 0.3), l = any(0.25, 0.7); m.scale.set(any(0.1, 0.18), l, any(0.1, 0.18)); m.position.set(side === 0 ? THICK / 2 + 0.05 : side === 1 ? -THICK / 2 - 0.05 : any(-THICK / 2, THICK / 2), y - l * 0.6, side === 2 ? DEEP / 2 + 0.05 : side === 3 ? -DEEP / 2 - 0.05 : any(-DEEP / 2, DEEP / 2)); body.add(m); } } // 垂れるヨダレ
+      for (let r = 0; r < ROWS; r++) for (let i = 0; i < CX; i++) for (let k = 0; k < 3; k++) cellsS.push([((i + 0.5) / CX - 0.5) * THICK, (r + 0.5) * BH, (k - 1) * DEEP / 3, Math.abs((r + 0.5) * BH - 1.05) < 0.12 || Math.abs((r + 0.5) * BH - 1.95) < 0.12]);
+      { const j = new THREE.InstancedMesh(brickGeo, wallBrick, 12); [[-1, 0, -0.6], [-0.6, 0, 0], [-0.2, 0, -0.6], [-0.2, 0, 0], [0.2, 0, 0.6], [0.2, 0, 0], [0.6, 0, 0.6], [0.6, 0, 0], [1, 0, 0.6], [1, 0, 0], [0.6, 1, 0.6], [1, 1, 0.6]].forEach(([x, u, z], i) => { dummy.position.set(x, H + (u + 0.5) * BH, z); dummy.rotation.set(0, any(-0.1, 0.1), 0); dummy.updateMatrix(); j.setMatrixAt(i, dummy.matrix); }); body.add(j); } // 折れ口のギザギザ
+      const dirt = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.3, 0), lam(0x9a7a68), 14); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28; dummy.position.set(Math.cos(a) * any(1.45, 1.8), 0.05, Math.sin(a) * any(1.15, 1.5)); dummy.rotation.set(any(0, 3), any(0, 3), 0); dummy.scale.setScalar(any(0.6, 1.2)); dummy.updateMatrix(); dirt.setMatrixAt(i, dummy.matrix); } dummy.scale.setScalar(1); g.add(dirt);
+      const bits = new THREE.InstancedMesh(rockGeo, new THREE.MeshLambertMaterial(), cellsS.length); bits.frustumCulled = false; bits.castShadow = true; bits.visible = false; root.add(bits); cellsS.forEach((c, i) => bits.setColorAt(i, kind === 'slime' ? col.setHSL(c[3] ? 0.26 : any(0.76, 0.84), 0.5, any(0.3, 0.45)) : kind === 'gold' ? col.setHSL(any(0.11, 0.14), 0.85, any(0.5, 0.68)) : rockTint(c[3]))); let list = null, z = 0, x = 0;
+      const shade = new THREE.Mesh(new THREE.CircleGeometry(1.9, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2a1410, transparent: true, opacity: 0, depthWrite: false })); shade.visible = false; root.add(shade); // 落ちてくる所の影
+      return { group: g,
         reset() { list = null; bits.visible = false; tilt.set(any(-0.32, 0.22), any(-0.6, 0.6), any(-0.34, 0.34)); }, hide() { g.visible = bits.visible = shade.visible = false; list = null; },
         fly(px, y, pz, spin) { g.visible = true; dirt.visible = false; g.position.set(px, y, pz); body.rotation.set(tilt.x + spin, tilt.y, tilt.z + spin * 0.6); shade.visible = false; },
         stand(px, pz) { x = px; z = pz; if (list) return; g.visible = dirt.visible = true; g.position.set(px, 0, pz); body.rotation.copy(tilt); },
-        smash(v) { g.visible = false; bits.visible = true; body.updateMatrix(); M.copy(body.matrix); list = cellsS.map(c => { const p = new THREE.Vector3(c[0], c[1], c[2]).applyMatrix4(M), near = Math.exp(-(((p.y - 0.9) / 1.3) ** 2)), s = c[0] > 0.1 ? 1 : c[0] < -0.1 ? -1 : Math.random() < 0.5 ? -1 : 1; return { p, v: new THREE.Vector3(s * (any(1.5, 5) + near * any(1, 5)), any(-0.5, 2.5) + near * any(1, 6), v * (0.35 + near * any(0.5, 1.2)) + any(-1.5, 1.5)), q: new THREE.Euler(tilt.x, tilt.y, tilt.z), w: new THREE.Vector3(any(-10, 10), any(-10, 10), any(-10, 10)) }; }); },
-        step(dt) { if (!list) return; list.forEach((b, i) => { b.v.y -= 14 * dt; b.p.addScaledVector(b.v, dt); b.q.x += b.w.x * dt; b.q.y += b.w.y * dt; b.q.z += b.w.z * dt; if (b.p.y < BH / 2) { b.p.y = BH / 2; b.v.y = Math.abs(b.v.y) > 1 ? -b.v.y * 0.35 : 0; b.v.x *= 0.6; b.v.z *= 0.6; b.w.multiplyScalar(0.5); } dummy.position.set(b.p.x + x, b.p.y, b.p.z + z); dummy.rotation.copy(b.q); dummy.updateMatrix(); bits.setMatrixAt(i, dummy.matrix); }); bits.instanceMatrix.needsUpdate = true; },
+        smash(v) { g.visible = false; bits.visible = true; body.updateMatrix(); M.copy(body.matrix); list = cellsS.map(c => burst(new THREE.Vector3(c[0], c[1], c[2]).applyMatrix4(M), c[0], v, new THREE.Euler(any(0, 3), any(0, 3), 0), 1.1)); },
+        smashAt(px, py, pz, v) { x = px; z = pz; this.smash(v); list.forEach(b => { b.p.y += py; }); }, // 宙で砕く（投げられた柱を、弾き返して頭に当てたときなど）
+        step(dt) { if (!list) return; list.forEach((b, i) => { tumble(b, dt, 0); setRock(b, bits, i, x, z); }); bits.instanceMatrix.needsUpdate = true; },
       };
     }
     // 最後に出てくる、一際大きなレンガの柱。てっぺんの看板（駅名標ふう）に点数を出す
@@ -247,16 +301,16 @@
       const cv = document.createElement('canvas'); cv.width = 1408; cv.height = 688; const c = cv.getContext('2d'), map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; const board = part(new THREE.PlaneGeometry(10.8, 5.28), new THREE.MeshBasicMaterial({ map }), 0, H + 4, -0.17); board.rotation.y = Math.PI;
       const F = '"Yu Gothic UI", "Meiryo", sans-serif';
       return { group: g, top: H + 4, place(z) { g.visible = z < 90; g.position.z = z; },
-        draw(u, tally, points = { just: 0, brick: 0, max: 0, top: 0 }) { // u 0〜1：数字が上がっていく進み具合
-          const total = tally.just * points.just + tally.brick * points.brick + tally.max * points.max + tally.top * points.top, n = Math.round(total * u);
+        draw(u, tally, points = { just: 0, dodge: 0, hit: 0 }) { // u 0〜1：数字が上がっていく進み具合
+          const total = Math.max(0, tally.just * points.just + tally.dodge * points.dodge + tally.hit * points.hit), n = Math.round(total * u);
           c.fillStyle = '#fdfdf8'; c.fillRect(0, 0, 1408, 688); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#2b2a30'; c.font = `800 74px ${F}`; c.fillText('スコア', 704, 78);
           c.font = `900 236px ${F}`; c.fillText(n.toLocaleString('ja-JP'), 704, 262); c.fillStyle = '#b23a26'; c.fillRect(0, 414, 1408, 74); c.fillStyle = '#ffd23a'; c.beginPath(); c.rect(667, 414, 74, 74); c.fill(); c.fillStyle = '#fdfdf8'; both(s => { c.beginPath(); c.moveTo(704 + s * 640, 451); c.lineTo(704 + s * 596, 424); c.lineTo(704 + s * 596, 478); c.fill(); });
-          [['ジャスト', tally.just, '回', 190], ['レンガの柱', tally.brick, '本', 510], ['最大コンボ', tally.max, '', 830], ['最高速度', tally.top, 'km/h', 1175]].forEach(([a, k, b, x]) => { c.fillStyle = '#6a6670'; c.font = `700 46px ${F}`; c.fillText(a, x, 538); c.fillStyle = '#2b2a30'; c.font = `900 84px ${F}`; const s = String(Math.round(k * u)); if (b === 'km/h') { const w = c.measureText(s).width; c.fillText(s, x - 44, 620); c.font = `800 40px ${F}`; c.fillText(b, x + w / 2 + 8, 632); } else c.fillText(s + b, x, 620); }); map.needsUpdate = true;
+          [['打ち返し', tally.just, '回', 270], ['よけた柱', tally.dodge, '本', 690], ['くらった', tally.hit, '回', 1115]].forEach(([a, k, b, x]) => { c.fillStyle = '#6a6670'; c.font = `700 46px ${F}`; c.fillText(a, x, 538); c.fillStyle = '#2b2a30'; c.font = `900 84px ${F}`; const s = String(Math.round(k * u)); if (b === 'km/h') { const w = c.measureText(s).width; c.fillText(s, x - 44, 620); c.font = `800 40px ${F}`; c.fillText(b, x + w / 2 + 8, 632); } else c.fillText(s + b, x, 620); }); map.needsUpdate = true;
         } };
     }
 
     let shift = 0; const slide = () => { flow.position.z = -(stage.travel % LOOP) - shift; };
-    const stage = { root, open(z) { cutAt.constant = z; }, back(on) { shift = on ? LOOP * 3 : 0; slide(); }, makeCars, makeStub, makeTower, TRACKS: [-30, -10, 10, 30], BAY: L, travel: 0, makeTrain: () => makeTrain(), makeSplit, makeRound, makeCrush, makeRubble, makeCrossing, nextPillar: p => (Math.floor(p / L + 1e-6) + 1) * L, makePillar: z => new Pillar(z), update(dt, v) { stage.travel += v * dt; slide(); } };
+    const stage = { root, open(z) { cutAt.constant = z; }, back(on) { shift = on ? LOOP * 3 : 0; slide(); }, makeCars, makeStub, makeTower, TRACKS: [-30, -10, 10, 30], BAY: L, travel: 0, makeTrain: () => makeTrain(), makeSplit, makeRound, makeWreck, makeCrush, makeVapor, makeRubble, makeShred, makeCrossing, nextPillar: p => (Math.floor(p / L + 1e-6) + 1) * L, makePillar: z => new Pillar(z), update(dt, v) { stage.travel += v * dt; slide(); } };
     stage.update(0, 0);
     return stage;
   }
