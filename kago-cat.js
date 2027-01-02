@@ -215,12 +215,12 @@
     };  }
   // ───────── 虹色の極太光線：口もとは細く、先で一気に太くなる筒。色の帯は、どの向きから見ても7色そろうよう、見る向きに合わせて並べる ─────────
   function beam(THREE) {
-    const g = new THREE.Group(), U = { o: { value: new THREE.Vector3() }, side: { value: 1 }, len: { value: 1 }, pow: { value: 0 }, time: { value: 0 } }, WIDE = 1.85, HIGH = 1.75; g.visible = false;
+    const g = new THREE.Group(), U = { o: { value: new THREE.Vector3() }, side: { value: 1 }, len: { value: 1 }, pow: { value: 0 }, time: { value: 0 } }, WIDE = 1.85, HIGH = 1.75, gq = new THREE.Quaternion(); g.visible = false; /* g を回すと、光線ごと向きを変えられる（ボス戦の合体カットイン：空の柱へ斜めに撃つ） */
     const RAINBOW = 'vec3 hue(float h) { return clamp(abs(mod(h * 6. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.); }\n', geo = new THREE.CylinderGeometry(1, 1, 1, 48, 70, true);
     const tube = (halo, extra) => { const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, side: THREE.DoubleSide, ...extra,
       vertexShader: `uniform vec3 o; uniform float side, len, pow, time; varying vec3 vN, vP, vA; varying float vD;
         void main() { float d = len * pow_(position.y + .5), k = smoothstep(0., 6.5, d), r = mix(.17, ${WIDE.toFixed(2)}, k) * pow * (1. + .05 * sin(d * 1.7 - time * 42.) + .03 * sin(d * 4.3 - time * 71.)) * ${halo ? '1.32' : '1.'}; vD = d;
-          vec3 p = vec3(o.x + side * d, mix(o.y, ${HIGH.toFixed(2)}, k) + position.x * r, o.z + position.z * r); vec4 mv = viewMatrix * vec4(p, 1.); vP = mv.xyz; vN = (viewMatrix * vec4(0., position.x, position.z, 0.)).xyz; vA = (viewMatrix * vec4(side, 0., 0., 0.)).xyz; gl_Position = projectionMatrix * mv; }`.replace('void main', 'float pow_(float x) { return x * sqrt(x) * (.6 + .4 * x); }\n        void main'),
+          vec3 p = vec3(o.x + side * d, mix(o.y, ${HIGH.toFixed(2)}, k) + position.x * r, o.z + position.z * r); vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.); vP = mv.xyz; vN = (viewMatrix * modelMatrix * vec4(0., position.x, position.z, 0.)).xyz; vA = (viewMatrix * modelMatrix * vec4(side, 0., 0., 0.)).xyz; gl_Position = projectionMatrix * mv; }`.replace('void main', 'float pow_(float x) { return x * sqrt(x) * (.6 + .4 * x); }\n        void main'),
       fragmentShader: RAINBOW + `uniform float time; varying vec3 vN, vP, vA; varying float vD;
         void main() { vec3 e = normalize(vP), n = normalize(vN), w = normalize(cross(normalize(vA), e) + vec3(1e-4)); float f = abs(dot(n, e)), q = clamp(dot(n, w), -1., 1.);
           float x = clamp(q * .5 + .5 + .025 * sin(vD * 1.3 - time * 34.), 0., .999) * 7., b = floor(x), edge = smoothstep(.1, .0, min(fract(x), 1. - fract(x)));
@@ -231,10 +231,10 @@
     const flare = () => { const u = { time: U.time, a: { value: 1 } }, m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 q; void main() { q = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: RAINBOW + 'uniform float time, a; varying vec2 q; void main() { float r = length(q), t = atan(q.y, q.x), ray = .55 + .45 * sin(t * 9. + time * 13.) * sin(t * 5. - time * 9.), k = pow(max(0., 1. - r), 2.) * (.5 + ray) + 1.4 * smoothstep(.38, .0, r); gl_FragColor = vec4(mix(hue(r * 1.3 - time * 1.4), vec3(1.), smoothstep(.55, .1, r)), k * a);\n#include <colorspace_fragment>\n}' })); m.frustumCulled = false; m.renderOrder = 2; g.add(m); return m; }, near = flare(), far = flare();
     const rings = Array.from({ length: 5 }, (_, i) => { const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 8, 56), new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(i / 5, 1, 0.75), transparent: true, opacity: 0.85, depthWrite: false })); m.rotation.y = Math.PI / 2; g.add(m); return m; });
-    return { group: g, hide() { g.visible = false; },
+    return { group: g, HIGH, hide() { g.visible = false; },
       // from＝口、s＝向き、len＝届いている長さ、power＝太さ 0〜1、open＝先が何にも当たっていない、charge＝撃つ前に口の中へ集まる光 0〜1
       set(dt, cam, from, s, len, power, open, charge = 0) { const fire = power > 0.005, lit = Math.max(power, 0.55 * charge); g.visible = lit > 0.005; if (!g.visible) return; tubes.forEach(m => { m.visible = fire; }); U.time.value = (U.time.value + dt) % 100; U.o.value.copy(from); U.side.value = s; U.len.value = Math.max(0.3, len); U.pow.value = power; const T = U.time.value;
-        near.position.copy(from); near.scale.setScalar(1.15 * lit * (1 + 0.12 * Math.sin(T * 50))); far.visible = fire && !open; far.position.set(from.x + s * (len - 0.4), HIGH, from.z); far.scale.setScalar(4.6 * power * (1 + 0.1 * Math.sin(T * 43))); near.quaternion.copy(cam.quaternion); far.quaternion.copy(cam.quaternion);
+        near.position.copy(from); near.scale.setScalar(1.15 * lit * (1 + 0.12 * Math.sin(T * 50))); far.visible = fire && !open; far.position.set(from.x + s * (len - 0.4), HIGH, from.z); far.scale.setScalar(4.6 * power * (1 + 0.1 * Math.sin(T * 43))); g.getWorldQuaternion(gq).invert().multiply(cam.quaternion); near.quaternion.copy(gq); far.quaternion.copy(gq);
         rings.forEach((m, i) => { const L = Math.min(len, 40), d = (T * 34 + i * L / 5) % L, k = Math.min(1, d / 6.5), e = k * k * (3 - 2 * k); m.visible = fire && d > 1 && len > 4; m.position.set(from.x + s * d, from.y + (HIGH - from.y) * e, from.z); m.scale.setScalar((0.17 + (WIDE - 0.17) * e) * power * 1.22); }); } };
   }
   window.KagoCat = { create, sleeper, beam };

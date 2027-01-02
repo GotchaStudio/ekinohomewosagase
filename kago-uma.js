@@ -51,9 +51,9 @@
 
     // 目：光のない目。まぶたはなく、開いたまま
     const wet = new THREE.MeshBasicMaterial({ color: 0xe4e4e4 }), black = new THREE.MeshBasicMaterial({ color: 0x17100f }), brown = new THREE.MeshBasicMaterial({ color: 0x4a4648 });
-    both(s => {
+    const EYES = []; both(s => {
       const e = new THREE.Group(), R = 0.04, dot = (r, m, x, y, z, sx = 1, sy = 1, sz = 0.5) => { const q = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), m); q.position.set(x, y, z); q.scale.set(sx, sy, sz); e.add(q); return q; };
-      e.scale.setScalar(0.6); e.position.set(s * 0.078, 0.05, 0.088); e.lookAt(e.position.clone().add(V(s * 0.72, 0.5, 0.62))); head.add(e);
+      e.scale.setScalar(0.6); e.position.set(s * 0.078, 0.05, 0.088); e.lookAt(e.position.clone().add(V(s * 0.72, 0.5, 0.62))); head.add(e); EYES.push({ e, q: e.quaternion.clone(), to: new THREE.Quaternion() });
       mesh(new THREE.SphereGeometry(R, 24, 18), wet, e); dot(0.033, brown, 0, -0.004, 0.0265); dot(0.0235, black, 0, -0.004, 0.034);
     });
 
@@ -113,12 +113,13 @@
       g.scale.set(SIZE * (1 - 0.08 * kb), SIZE * (1 + 0.12 * kb), SIZE * (1 - 0.08 * kb)); /* 蹴るときは、細く長く */ g.rotation.order = 'YXZ'; g.rotation.set(0, (o.yaw || 0) + (o.spin || 0), -th); if (kb > 0 && o.aim) g.quaternion.slerp(o.aim, kb); g.position.set(0, 0, 0);
       hips.position.set(0.07 * sw * gi, lerp(0.8 - 0.035 * Math.abs(sw), 0.92, fl), 0); hips.rotation.set(lerp(0.22, 0, fl) * (1 - kb), 0.38 * sw * gi, -0.06 * sw * gi);
       const slump = lerp(0.36, 0.04, fl), P = spine.points; P[1].set(0, 0.2, lerp(-0.035, -0.012, slump)); P[2].set(0, lerp(0.47, 0.41, slump), lerp(0.01, 0.075, slump)); P[3].set(0, lerp(0.66, 0.525, slump), lerp(0.1, 0.23, slump)); spine.updateArcLengths(); rows = Array.from({ length: 27 }, (_, i) => frame(i / 26)); neck.fill(); if (!grown) { grown = true; coatFuzz(); }
-      const end = rows[26]; head.position.copy(end.o).addScaledVector(end.t, 0.03); head.rotation.set(lerp(0.74 + 0.04 * Math.sin(ph * 2), 0.06, fl), -0.32 * sw * gi, 0); // 揺れても、顔は前を向いたまま
+      const end = rows[26]; head.position.copy(end.o).addScaledVector(end.t, 0.03); head.rotation.set(lerp(lerp(0.74 + 0.04 * Math.sin(ph * 2), 0.12, o.chin || 0), 0.06, fl), -0.32 * sw * gi, o.tilt || 0); /* tilt：首をかしげる。chin：顔を起こして、まっすぐこちらへ向ける */ // 揺れても、顔は前を向いたまま
       mane.forEach(({ m, u: q, s, seed }) => { const f = frame(q), [nw, h] = table(NECK, q), fall = 0.62 * Math.atan2(f.t.y, f.up.y) * Math.cos(th), sway = 0.03 * Math.sin(t * 1.2 + seed) + 0.06 * gi * Math.sin(ph * 2 + seed * 0.3) + W * 0.6 * Math.sin(t * 47 + seed); m.position.copy(f.o).addScaledVector(f.up, h - 0.026); m4.makeBasis(f.side.clone().multiplyScalar(s), f.up, f.t.clone().multiplyScalar(s)); m.quaternion.setFromRotationMatrix(m4); m.scale.set(Math.max(1, nw / 0.108), 1, 1); m.rotateX(s * (fall + 0.2 * Math.sin(seed * 3.1)) + sway); m.rotateZ(sway * 0.4 + 0.1 * Math.sin(seed * 5.3)); });
       ears.forEach(({ s, e }) => { e.rotation.set(-0.35, s * 0.5, -s * (1.75 * (1 + Math.cos(th)) / 2 + 0.35 * W * Math.sin(t * 53 + s))); });
       flap.rotation.set(lerp(-0.05 - 0.12 * Math.abs(sw) * gi, -2.75, fl) + 0.22 * W * Math.sin(t * 41), 0, 0);
       g.updateMatrixWorld(true); const crown = head.localToWorld(V(0, 0.155, 0.03)), mid = hips.localToWorld(V()); if (g.parent) { g.parent.worldToLocal(crown); g.parent.worldToLocal(mid); } const c4 = Math.min(1, u * 4);
-      g.position.set(x - mid.x * c4, -crown.y * fl + 0.3 * Math.sin(Math.PI * fl) + (o.lift || 0), z - mid.z * c4); if (kb > 0 && o.pos) g.position.lerp(V().subVectors(o.pos, mid), kb); g.updateMatrixWorld(true);
+      g.position.set(x - mid.x * c4, -crown.y * fl + 0.3 * Math.sin(Math.PI * fl) + (o.lift || 0), z - mid.z * c4); if (kb > 0 && o.pos) g.position.lerp(V().subVectors(o.pos, mid), kb); if (o.lean) g.position.add(o.lean); /* lean：体ごと、のぞきこむ */ g.updateMatrixWorld(true);
+      EYES.forEach(q => { if (o.stare) { q.e.lookAt(o.stare); q.to.copy(q.e.quaternion); q.e.quaternion.copy(q.q).slerp(q.to, 0.55); } else q.e.quaternion.copy(q.q); }); /* stare：目だけ、そこ（カメラ）をじろっと見る */
       legs.forEach(L => { const s = L.s, hip = tmp.set(s * 0.108, -0.085, 0).applyMatrix4(hips.matrix).clone(), back = Math.max(0, s * sw), kick = W * Math.sin(t * 15 + (s > 0 ? 0 : Math.PI));
         const to = V(s * 0.27, ANKLE + 0.045 * Math.max(0, s * Math.cos(ph)), 0.1 - 0.5 * back).lerp(V(s * 0.8, 0.62 + 0.12 * kick, 0.05 * Math.cos(t * 15)), k2).lerp(s > 0 ? V(0.06, 0.03, 0.03) : V(-0.06, 0.47, -0.03), kb), b = bend(hip, to, L1, L2, V(s * 0.06, 0, 1)); limb(L.thigh, hip, b.mid); limb(L.shin, b.mid, b.end); L.foot.position.copy(b.end); L.foot.rotation.set(lerp(lerp(0.35 * back, 1.15, k2), s > 0 ? 1.35 : 0.9, kb), s * 0.04, 0); });
       dust.forEach(q => { q.life = 9; q.m.visible = false; });

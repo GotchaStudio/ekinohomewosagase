@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ケンタロウ 3Dモデル確認</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f4dcae; font-family: "Yu Gothic UI", "Meiryo", sans-serif; }
+  canvas { display: block; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; padding: 0 12px; }
+  #ui button { font: 700 15px/1 "Yu Gothic UI", "Meiryo", sans-serif; color: #33202a; background: #fff; border: 2px solid #33202a; border-radius: 8px; padding: 11px 15px; cursor: pointer; }
+  #ui button:hover { background: #fff0b8; } #ui button[aria-pressed=true] { background: #ffc928; } #ui button:focus-visible { outline: 4px solid #1b4fb4; outline-offset: 2px; } #ui i { width: 12px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+<script src="kago-model.js?v=h2"></script>
+<script src="kago-uma.js?v=u21"></script>
+</head>
+<body>
+<div id="ui">
+  <button id="pose" aria-pressed="true">立ち姿</button><button id="run" aria-pressed="false">歩く</button><button id="dash" aria-pressed="false">蹴って走る</button><button id="slow" aria-pressed="false">スロー</button><i></i><button data-cam="ahead">正面</button><button data-cam="front">ななめ前</button><button data-cam="face">顔</button><button data-cam="side">よこ</button><button data-cam="back">うしろ</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const ren = new THREE.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap; document.body.prepend(ren.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf4dcae); scene.fog = new THREE.Fog(0xf4dcae, 9, 22);
+const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 60), ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = 1.6; ctl.minDistance = 0.7; ctl.maxDistance = 9;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9c7b0, 1.5)); const sun = new THREE.DirectionalLight(0xfff4e0, 2.4); sun.position.set(3, 6, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 16 }); sun.shadow.normalBias = 0.03; scene.add(sun);
+
+// 床：走る速さで後ろへ流れる
+const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d'); c.fillStyle = '#b5654a'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#c97a5b'; [[0, 0], [128, 64], [0, 128], [128, 192]].forEach(([x, y]) => { c.fillRect(x + 3, y + 3, 122, 58); }); c.fillRect(131, 3, 122, 58); c.fillRect(3, 67, 122, 58); c.fillRect(131, 131, 122, 58); c.fillRect(3, 195, 122, 58);
+const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(50, 50); map.anisotropy = 8; const floor = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshLambertMaterial({ map })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+
+const duo = KagoModel.create(THREE), uma = KagoUma.create(THREE, duo.kit); scene.add(uma.group);
+let speed = 0, rate = 1, auto = true, last = performance.now(), v = 0, held = false, sway = 0; ctl.addEventListener('start', () => { held = true; });
+// 図鑑と同じ丸い台。ドラッグするまで、ゆっくり向きが変わる
+const base = new THREE.Group(); scene.add(base); floor.visible = false;
+[[1, 0xfdfdf8, -0.03], [0.94, 0xffd23a, -0.02], [0.86, 0xb5654a, 0]].forEach(([r, k, y], i) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.62, 0.1, 64), new THREE.MeshLambertMaterial({ color: k })); m.position.y = y - 0.05; m.receiveShadow = i > 0; base.add(m); });
+// 速く流れるレンガが逆向きに見えないよう、進む向きへぶれさせる
+const blur = { value: 0 }; floor.material.onBeforeCompile = s => { s.uniforms.blur = blur; s.fragmentShader = 'uniform float blur;\n' + s.fragmentShader.replace('#include <map_fragment>', 'vec4 sum = vec4(0.); for (int i = 0; i < 12; i++) sum += texture2D(map, vMapUv + vec2(0., blur * (float(i) / 12. - .5))); diffuseColor *= sum / 12.;'); };
+const tick = dt => { v += (speed - v) * (1 - Math.exp(-dt * 5)); const go = v < 1 ? v * 0.47 : 0.47 + (v - 1) * 10 * uma.pace; map.offset.y = (map.offset.y - dt * go) % 1; blur.value = v > 1 ? Math.min(0.5, go * rate / 48) : 0; uma.update(dt, { speed }); if (!held && !speed) { sway += dt; const a = 0.32 * Math.sin(sway * 0.6), d = 5; cam.position.set(Math.sin(a) * d, 1.1, Math.cos(a) * d); ctl.target.set(0, 0.84, 0); } };
+const VIEWS = { ahead: [[0, 1.1, 4.8], [0, 0.86, 0]], front: [[2.4, 1.35, 4], [0, 0.86, 0]], face: [[1.05, 1.5, 1.65], [0, 1.4, 0.2]], side: [[4.8, 1.05, 0.1], [0, 0.86, 0.1]], back: [[-1.9, 1.45, -4.3], [0, 0.86, 0]] };
+const setCam = k => { cam.position.set(...VIEWS[k][0]); ctl.target.set(...VIEWS[k][1]); if (speed === 2 && k !== 'face') { cam.position.multiplyScalar(1.12); ctl.target.y = 0.88; } ctl.update(); };
+document.querySelectorAll('[data-cam]').forEach(b => { b.onclick = () => { held = true; setCam(b.dataset.cam); }; });
+const press = (id, on) => document.getElementById(id).setAttribute('aria-pressed', on), go = on => { speed = +on; base.visible = !on; floor.visible = !base.visible; press('run', speed === 1); press('dash', speed === 2); press('pose', !on); held = false; sway = 0; if (on) setCam('front'); };
+document.getElementById('pose').onclick = () => go(false); document.getElementById('run').onclick = () => go(1); document.getElementById('dash').onclick = () => go(2); document.getElementById('slow').onclick = () => { rate = rate === 1 ? 0.2 : 1; press('slow', rate < 1); };
+const fit = () => { ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', fit); fit();
+const draw = () => { ctl.update(); ren.render(scene, cam); };
+ren.setAnimationLoop(now => { const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now; if (auto) { tick(dt * rate); draw(); } });
+window.mihon = { uma, scene, cam, ctl, ren, setCam, go, freeze(on = true) { auto = !on; }, advance(sec) { for (let i = 0; i < Math.round(sec * 60); i++) tick(1 / 60); draw(); } };
+</script>
+</body>
+</html>

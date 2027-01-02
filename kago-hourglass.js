@@ -34,7 +34,8 @@
     // ───────── 振り付け。x は殴る手の側が＋。body＝[高さ, 前後, 前傾, ひねり]、neck＝[うつむき, 向き]、hand＝殴る手の手首、f＝指の向き、n＝手のひらの向き、other＝反対の手（x は反対側が＋）、fh・fo＝足 [横, 高さ, 前後, つま先立ち] ─────────
     const HOUR = girl.jewel.userData.hour.position, chest = V(0, HOUR.y + girl.jewel.position.y + 1.07, HOUR.z + girl.jewel.position.z), Fg = [-0.93, 0.18, 0.1], take = [0.047, chest.y - 0.009, chest.z + 0.026];
     let prev = { body: [1.07, 0, 0.01, 0], neck: [0.03, 0], hand: [0.2, 0.95, 0.1], f: [-0.1, -1, 0.15], n: [-1, 0, 0], pole: [0.8, -0.7, -0.5], curl: [0.35], other: [0.2, 0.93, 0.05], fh: [0.1, 0.077, -0.03, 0], fo: [0.1, 0.077, 0.03, 0], wind: [0.1] };
-    const keys = [
+    const track = (list, from = prev) => { let p = from; const ks = list.map(([at, v]) => ({ at, v: p = { ...p, ...v } })), out = {}; return t => { let i = 0; while (i < ks.length - 2 && t >= ks[i + 1].at) i++; const a = ks[i], b = ks[i + 1], u = smooth(a.at, b.at, t); for (const k in a.v) out[k] = a.v[k].map((x, j) => lerp(x, b.v[k][j], u)); return out; }; }; // ほかのカットインが、自分の振り付けを作るとき用
+    const first = prev, keys = [
       [0, {}],
       [T.grab, { hand: take, f: Fg, n: [0, 0.1, -1], curl: [0.8], neck: [0.12, 0.05] }],
       [T.grab + 0.08, {}],
@@ -59,9 +60,9 @@
     const act = { body: [], neck: [], eye: 0, wind: 0, hands: [0, 1].map(() => ({ p: V(), pole: V() })), feet: [0, 1].map(() => ({ p: V(), tip: 0 })) }, F = V(), P = V(), X = V(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), hg = V(), up = V(), a = V(), fist = V(); let crushed = false, h = -1;
     const at = (x, y, z, out) => out.set(g.position.x + -h * z, y, g.position.z + x); // 殴る手は、いつもカメラの側（z の大きい側）
     return {
-      shards, fist, at, still: t => t >= T.crush && t < T.wake, get hand() { return hands[(h + 1) / 2]; },
-      play(dt, s, x, z, t) {
-        h = -s; const k = pose(t), hand = hands[(h + 1) / 2], hurry = clamp((t - T.dash) / (T.hit - T.dash), 0, 1) ** 2; g.visible = true; g.rotation.y = s * Math.PI / 2; g.updateMatrixWorld(true);
+      shards, fist, at, still: t => t >= T.crush && t < T.wake, get hand() { return hands[(h + 1) / 2]; }, track: list => track(list, first),
+      play(dt, s, x, z, t, K = null) { // K：自分の振り付け（track が返す姿勢）。踏みこみはしない
+        h = -s; const k = K || pose(t), hand = hands[(h + 1) / 2], hurry = K ? 0 : clamp((t - T.dash) / (T.hit - T.dash), 0, 1) ** 2; g.visible = true; g.rotation.set(0, s * Math.PI / 2, 0); g.updateMatrixWorld(true);
         const shiver = t > T.crush - 0.42 && t < T.crush ? 0.0035 * smooth(T.crush - 0.42, T.crush, t) : 0;
         act.body[0] = k.body[0]; act.body[1] = k.body[1]; act.body[2] = k.body[2]; act.body[3] = h * k.body[3]; act.neck[0] = k.neck[0] - k.body[2] * 0.95; act.neck[1] = h * (k.neck[1] - k.body[3]); act.wind = k.wind[0]; act.eye = t >= T.palm ? 2 : 0;
         F.set(h * k.f[0], k.f[1], k.f[2]).normalize(); P.set(h * k.n[0], k.n[1], k.n[2]); if (t >= T.palm) { const r = Math.PI * smooth(T.turn, T.open + 0.12, t); P.set(-h * Math.sin(r), -Math.cos(r), 0); } P.addScaledVector(F, -P.dot(F)).normalize(); M.makeBasis(X.crossVectors(F, P), F, P); Q.setFromRotationMatrix(M); // 手首をやさしく返す
@@ -84,7 +85,7 @@
         if (t >= T.crush && !crushed) { crushed = true; burst(); shards.position.copy(fist); }
         const q = t - T.crush; shards.visible = crushed && t < T.palm; if (shards.visible) { const go = (1 - Math.exp(-q * 13)) / 13; bits.forEach((b, i) => { o.position.copy(b.v).multiplyScalar(go * 1.25); o.rotation.set(b.w.x * go * 9 + i, b.w.y * go * 9, b.w.z * go * 9); o.scale.copy(b.s); o.updateMatrix(); shards.setMatrixAt(i, o.matrix); }); shards.instanceMatrix.needsUpdate = true; }
       },
-      rest() { crushed = false; shards.visible = hour.visible = false; hands.forEach(q => { q.h.visible = false; }); girl.arms.forEach(R => { R.hand.visible = true; }); cords.forEach(m => { m.visible = false; }); girl.jewel.visible = true; g.rotation.y = 0; },
+      rest() { crushed = false; shards.visible = hour.visible = false; hands.forEach(q => { q.h.visible = false; }); girl.arms.forEach(R => { R.hand.visible = true; }); cords.forEach(m => { m.visible = false; }); girl.jewel.visible = true; g.rotation.set(0, 0, 0); },
     };
   }
 
